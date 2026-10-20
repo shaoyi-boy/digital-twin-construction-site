@@ -20,3 +20,16 @@ pnpm-debug.log*
 blender/output/
 __pycache__/
 *.pyc
+
+# 浏览器调试缓存
+.cdp-profile*/
+
+# 临时文件 & Trae 缓存
+.tmp-doc/
+.trae-html-share-packages/
+*.tmp-*
+public/building-preview.html
+public/models/building_preview/
+
+# 毕业设计交付物（不属于代码仓库）
+毕业设计封面*

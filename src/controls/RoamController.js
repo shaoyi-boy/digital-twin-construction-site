@@ -104,6 +104,7 @@ export class RoamController {
     this.capsule.end.set(this.spawn.x, this.spawn.y + EYE_HEIGHT, this.spawn.z)
     this.camera.position.copy(this.capsule.end)
     this.camera.rotation.set(this.pitch, this.yaw, 0)
+    this._camY = this.capsule.end.y
   }
 
   lockPointer() {
@@ -148,7 +149,11 @@ export class RoamController {
     this.capsule.translate(this.velocity.clone().multiplyScalar(dt))
     this.resolveCollisions()
 
-    this.camera.position.copy(this.capsule.end)
+    // 水平位置直接跟随胶囊，竖直方向做指数平滑：
+    // 上下台阶、跨门槛时相机不会一帧一跳，走起来更顺
+    if (this._camY === undefined) this._camY = this.capsule.end.y
+    this._camY += (this.capsule.end.y - this._camY) * (1 - Math.exp(-16 * dt))
+    this.camera.position.set(this.capsule.end.x, this._camY, this.capsule.end.z)
     this.camera.rotation.set(this.pitch, this.yaw, 0)
 
     // 掉出场地就拉回出生点
@@ -207,18 +212,25 @@ export class RoamController {
 }
 
 // 建碰撞世界：把场地和隐形地板包进一个 Group，一次 fromGraphNode 建完。
-// 两扇门是动画件，先摘下来再建，免得关门姿态在门口留一堵看不见的墙
+// 动画门扇先摘下来再建，免得关门姿态在门口留一堵看不见的墙
 function buildCollisionWorld(viewer, siteRoot) {
   const root = new THREE.Group()
   root.name = 'CollisionRoot'
+
+  const ANIMATED_LEAVES = new Set([
+    'SiteGate_LeafL',
+    'SiteGate_LeafR',
+    'SiteGate_WingL',
+    'SiteGate_WingR',
+    'Building4_DoorL',
+    'Building4_DoorR',
+  ])
 
   // 先摘门，建完挂回
   const leaves = []
   if (siteRoot) {
     siteRoot.traverse((o) => {
-      if (o.name === 'SiteGate_LeafL' || o.name === 'SiteGate_LeafR') {
-        leaves.push({ o, parent: o.parent })
-      }
+      if (ANIMATED_LEAVES.has(o.name)) leaves.push({ o, parent: o.parent })
     })
   }
   for (const { o, parent } of leaves) parent.remove(o)

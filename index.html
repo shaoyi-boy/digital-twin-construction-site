@@ -143,6 +143,44 @@
           </div>
         </section>
 
+        <!-- 4 号楼大门 -->
+        <section class="panel-section" id="bdoor-panel">
+          <button type="button" class="section-head" data-section="bdoor" aria-expanded="true">
+            <span class="section-head-label">4 号楼大门</span>
+            <i class="chev" aria-hidden="true">▾</i>
+          </button>
+          <div class="section-body">
+            <div class="btn-grid single">
+              <button type="button" class="tool-btn" id="bdoor-toggle" aria-pressed="false">大门：关闭</button>
+            </div>
+            <div class="crane-row">
+              <span class="crane-label">开合速度</span>
+              <input type="range" class="crane-range" id="bdoor-speed" min="0.2" max="3" step="0.1" value="1" aria-label="4 号楼大门开合速度倍率" />
+              <span class="crane-value" id="bdoor-speed-value">1.0×</span>
+            </div>
+            <p class="crane-status" id="bdoor-status">—</p>
+          </div>
+        </section>
+
+        <!-- 人行通道闸机 -->
+        <section class="panel-section" id="ped-panel">
+          <button type="button" class="section-head" data-section="ped" aria-expanded="true">
+            <span class="section-head-label">人行通道闸机</span>
+            <i class="chev" aria-hidden="true">▾</i>
+          </button>
+          <div class="section-body">
+            <div class="btn-grid single">
+              <button type="button" class="tool-btn" id="ped-toggle" aria-pressed="false">闸机：关闭</button>
+            </div>
+            <div class="crane-row">
+              <span class="crane-label">开合速度</span>
+              <input type="range" class="crane-range" id="ped-speed" min="0.2" max="3" step="0.1" value="1" aria-label="人行通道闸机开合速度倍率" />
+              <span class="crane-value" id="ped-speed-value">1.0×</span>
+            </div>
+            <p class="crane-status" id="ped-status">—</p>
+          </div>
+        </section>
+
         <!-- 车辆灯光 -->
         <section class="panel-section">
           <button type="button" class="section-head" data-section="vehicle" aria-expanded="true">

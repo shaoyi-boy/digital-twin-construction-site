@@ -6,6 +6,8 @@ import { SiteBuilder } from './scene/SiteBuilder.js'
 import { Machines } from './scene/Machines.js'
 import { Crane } from './scene/Crane.js'
 import { SiteGate } from './scene/SiteGate.js'
+import { GateWing } from './scene/GateWing.js'
+import { BuildingDoor } from './scene/BuildingDoor.js'
 import { VehicleLights } from './scene/VehicleLights.js'
 import { Views } from './scene/Views.js'
 import { Risks } from './scene/Risks.js'
@@ -169,6 +171,61 @@ async function bootstrap() {
     }
   } else {
     hud.disableGate('场景中没有大门对象')
+  }
+
+  // 人行通道翼闸：透明挡板独立开合
+  let pedGate = null
+  if (gateObj) {
+    pedGate = new GateWing(gateObj)
+    if (pedGate.available) {
+      hud.bindPedGate({
+        onToggle: () => {
+          pedGate.toggle()
+          hud.setPedGateState(pedGate.state)
+        },
+        onSpeed: (v) => {
+          pedGate.setSpeed(v)
+          hud.setPedGateState(pedGate.state)
+        },
+      })
+      viewer.onUpdate((dt) => {
+        pedGate.update(dt)
+        hud.setPedGateState(pedGate.state)
+      })
+      hud.setPedGateState(pedGate.state)
+    } else {
+      hud.disablePedGate(pedGate.warning)
+    }
+  } else {
+    hud.disablePedGate('场景中没有大门对象')
+  }
+
+  // 4 号楼首层入口大门：程序化门扇，独立开关与速度
+  const building4Obj = objects.find((o) => o.userData?.label === '在建楼层 4 号')
+  let buildingDoor = null
+  if (building4Obj) {
+    buildingDoor = new BuildingDoor(building4Obj)
+    if (buildingDoor.available) {
+      hud.bindBuildingDoor({
+        onToggle: () => {
+          buildingDoor.toggle()
+          hud.setBuildingDoorState(buildingDoor.state)
+        },
+        onSpeed: (v) => {
+          buildingDoor.setSpeed(v)
+          hud.setBuildingDoorState(buildingDoor.state)
+        },
+      })
+      viewer.onUpdate((dt) => {
+        buildingDoor.update(dt)
+        hud.setBuildingDoorState(buildingDoor.state)
+      })
+      hud.setBuildingDoorState(buildingDoor.state)
+    } else {
+      hud.disableBuildingDoor(buildingDoor.warning)
+    }
+  } else {
+    hud.disableBuildingDoor('场景中没有 4 号楼')
   }
 
   // 人员：多模型施工队。worker.glb 必需，位置工种模型
@@ -362,6 +419,18 @@ async function bootstrap() {
       hud.setGateState(gate.state)
     }
 
+    // 4 号楼大门 → 关闭，速度回 1.0×
+    if (buildingDoor && buildingDoor.available) {
+      buildingDoor.reset()
+      hud.setBuildingDoorState(buildingDoor.state)
+    }
+
+    // 人行通道闸机 → 关闭，速度回 1.0×
+    if (pedGate && pedGate.available) {
+      pedGate.reset()
+      hud.setPedGateState(pedGate.state)
+    }
+
     // 人员 → 回岗并恢复显示；环境热浪归零
     if (people) {
       people.reset()
@@ -379,7 +448,7 @@ async function bootstrap() {
 
   // 方便在浏览器控制台里调试
   window.__site__ = {
-    viewer, env, loader, builder, machines, crane, gate, vehicleLights, views,
+    viewer, env, loader, builder, machines, crane, gate, pedGate, buildingDoor, vehicleLights, views,
     risks, people, roam, selector, hud, objects,
     // 供调试 / 自动化验证手动推进联动与面板刷新
     refreshRisks, refreshPeople, syncLinkage: applyLinkage,

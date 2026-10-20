@@ -225,17 +225,18 @@ function applyTruck(rig, t) {
   if (rig.dirt) rig.dirt.scale.y = Math.max(0.02, s.dirt)
 }
 
-// 滚筒绕自身 Z 轴持续转，角度由 update 累加
+// 滚筒绕自身长轴持续转，角度由 update 累加，轴向在 buildMixerRig 里量出来
 function applyMixer(rig, angle) {
-  rig.drum.rotation.z = angle
+  rig.drum.rotation[rig.axis] = angle
 }
 
 function buildExcavatorRig(root) {
   const p = collectParts(root)
-  const house = p.Excavator_House
-  const boom = p.Excavator_Boom
-  const stick = p.Excavator_Stick
-  const bucket = p.Excavator_Bucket
+  // 两套命名：自建模型 Excavator_*，替换进来的工程车套件 House/Boom/Arm/Bucket
+  const house = p.Excavator_House || p.House
+  const boom = p.Excavator_Boom || p.Boom
+  const stick = p.Excavator_Stick || p.Arm
+  const bucket = p.Excavator_Bucket || p.Bucket
   if (!house || !boom || !stick || !bucket) {
     console.warn('[Machines] 挖掘机关节节点缺失', Object.keys(p))
     return null
@@ -245,7 +246,8 @@ function buildExcavatorRig(root) {
 
 function buildTruckRig(root) {
   const p = collectParts(root)
-  const bed = p.DumpTruck_Bed
+  // 两套命名：自建模型 DumpTruck_Bed，替换进来的工程车套件 DumpBed
+  const bed = p.DumpTruck_Bed || p.DumpBed
   if (!bed) {
     console.warn('[Machines] 翻斗车车厢节点缺失', Object.keys(p))
     return null
@@ -253,13 +255,37 @@ function buildTruckRig(root) {
   return { root, bed, dirt: p.DumpTruck_Dirt || null }
 }
 
-// 搅拌车滚筒节点固定叫 Mixer_Drum，缺失就跳过，不报错
 function buildMixerRig(root) {
   const p = collectParts(root)
-  const drum = p.Mixer_Drum
+  // 两套命名：自建模型 Mixer_Drum，替换进来的工程车套件 Drum
+  const drum = p.Mixer_Drum || p.Drum
   if (!drum) {
-    console.warn('[Machines] 搅拌车滚筒节点 Mixer_Drum 缺失', Object.keys(p))
+    console.warn('[Machines] 搅拌车滚筒节点缺失', Object.keys(p))
     return null
   }
-  return { root, drum }
+  return { root, drum, axis: drumSpinAxis(drum) }
+}
+
+// 自转轴取滚筒几何的最长边，两套模型的朝向约定不同，不写死轴向
+const AXIS_NAMES = ['x', 'y', 'z']
+
+function drumSpinAxis(drum) {
+  const lo = [Infinity, Infinity, Infinity]
+  const hi = [-Infinity, -Infinity, -Infinity]
+  drum.traverse((child) => {
+    if (!child.isMesh || !child.geometry) return
+    child.geometry.computeBoundingBox()
+    const b = child.geometry.boundingBox
+    const mins = [b.min.x, b.min.y, b.min.z]
+    const maxs = [b.max.x, b.max.y, b.max.z]
+    for (let i = 0; i < 3; i += 1) {
+      if (mins[i] < lo[i]) lo[i] = mins[i]
+      if (maxs[i] > hi[i]) hi[i] = maxs[i]
+    }
+  })
+  let best = 0
+  for (let i = 1; i < 3; i += 1) {
+    if (hi[i] - lo[i] > hi[best] - lo[best]) best = i
+  }
+  return AXIS_NAMES[best]
 }

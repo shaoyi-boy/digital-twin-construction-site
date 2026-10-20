@@ -100,24 +100,32 @@ export const PLACEMENTS = [
   { file: 'dump_truck.glb', label: '自卸翻斗车 16 号（停放）', position: [48, 0, 46], rotationY: -Math.PI / 2 },
 ]
 
-// 围挡走向，只给起终点，SiteBuilder 按 fence.glb 单段长度自动铺满
+// 围挡走向，SiteBuilder 沿每段连续生成立柱与板面，段端点按实际坐标精确对接
+// out 是围挡外侧法线，决定竖楞、广告位朝哪一面
+// 南侧缺口按大门实体对齐：门柱基座外沿 -44.31，人行通道顶棚外沿 -31.5
 export const FENCE_RUNS = [
-  { from: [-31.8, 55], to: [55, 55] }, // 南侧，大门人行通道以东
-  { from: [-55, 55], to: [-44, 55] }, // 南侧，大门以西
-  { from: [55, 55], to: [55, -55] }, // 东侧
-  { from: [-55, 55], to: [-55, -55] }, // 西侧
-  { from: [-55, -55], to: [55, -55] }, // 北侧
+  { from: [-55, 55], to: [-44.31, 55], out: [0, 1] }, // 南侧，大门以西
+  // 南侧大门东侧前 14m 是大门缓冲段，不挂广告
+  { from: [-31.5, 55], to: [55, 55], out: [0, 1], noAdStart: 14 },
+  { from: [55, 55], to: [55, -55], out: [1, 0] }, // 东侧
+  { from: [-55, 55], to: [-55, -55], out: [-1, 0] }, // 西侧
+  { from: [-55, -55], to: [55, -55], out: [0, -1] }, // 北侧
   // 生活区隔离墙只隔西侧和南侧，南侧在宿舍楼前留出可漫游的间距
-  { from: [15, -55], to: [15, -24] }, // 生活区西侧
-  { from: [15, -24], to: [31.5, -24] }, // 生活区南侧，大门以西
-  { from: [38.5, -24], to: [55, -24] }, // 生活区南侧，大门以东
+  // 北端退到北围墙内侧，避免插进外墙板面
+  { from: [15, -54.68], to: [15, -24], out: [-1, 0] }, // 生活区西侧
+  { from: [15, -24], to: [31.5, -24], out: [0, 1] }, // 生活区南侧，大门以西
+  { from: [38.5, -24], to: [55, -24], out: [0, 1] }, // 生活区南侧，大门以东
 ]
 
-// 围挡模型文件名，不在 PLACEMENTS 里，由 FENCE_RUNS 自动铺
-export const FENCE_MODEL = 'fence.glb'
-
-// fence.glb 单段实际长度：FENCE_COUNT(6) × FENCE_PANEL_W(3m)
-export const FENCE_MODEL_LENGTH = 18
+// 广告招商位布置规则：四个方向统一节奏，彩钢板与广告位交替出现，间隔一致
+// 广告幅宽 12m（4 块板），起点间隔 36m；大门西侧短段与生活区内部隔离墙不设
+// 每段起点 / 转角预留 14m 净空，避免广告位贴着柱子或转角
+export const BILLBOARD_RULE = {
+  spacing: 36,
+  width: 12,
+  edgeMargin: 14,
+  skipRuns: [0, 5, 6, 7],
+}
 
 // 路灯布点：只沿围墙走一圈，场内道路不另摆灯
 // 给走向和间距，SiteBuilder 沿每段等距摆灯，灯臂自动朝向场内
@@ -130,9 +138,9 @@ export const LAMP_RUNS = [
   { from: [53, 53], to: [53, -53] }, // 东侧围墙
 ]
 
-// 需要预加载的全部模型文件
+// 需要预加载的全部模型文件（围挡已由 Fence.js 直接生成，不再读 fence.glb）
 export const MODEL_FILES = [
-  ...new Set([...PLACEMENTS.map((p) => p.file), FENCE_MODEL, LAMP_MODEL]),
+  ...new Set([...PLACEMENTS.map((p) => p.file), LAMP_MODEL]),
 ]
 
 // 漫游出生点：在大门外侧的进场道路上，正对大门

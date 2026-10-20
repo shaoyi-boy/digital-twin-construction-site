@@ -77,6 +77,20 @@ export class Hud {
     this.gateSpeedValue = document.getElementById('gate-speed-value')
     this.gateStatus = document.getElementById('gate-status')
 
+    // 4 号楼大门
+    this.bdoorPanel = document.getElementById('bdoor-panel')
+    this.btnBdoor = document.getElementById('bdoor-toggle')
+    this.bdoorSpeed = document.getElementById('bdoor-speed')
+    this.bdoorSpeedValue = document.getElementById('bdoor-speed-value')
+    this.bdoorStatus = document.getElementById('bdoor-status')
+
+    // 人行通道闸机
+    this.pedPanel = document.getElementById('ped-panel')
+    this.btnPed = document.getElementById('ped-toggle')
+    this.pedSpeed = document.getElementById('ped-speed')
+    this.pedSpeedValue = document.getElementById('ped-speed-value')
+    this.pedStatus = document.getElementById('ped-status')
+
     // 场景对象
     this.objectBlock = document.getElementById('object-block')
     this.objectCount = document.getElementById('object-count')
@@ -384,6 +398,56 @@ export class Hud {
     if (this.btnGate) this.btnGate.disabled = true
     if (this.gateSpeed) this.gateSpeed.disabled = true
     this.gateStatus.textContent = reason || '大门动画不可用'
+  }
+
+  // 4 号楼大门，交互与工地大门一致
+  bindBuildingDoor(handlers) {
+    this.btnBdoor.addEventListener('click', handlers.onToggle)
+    this.bdoorSpeed.addEventListener('input', () => handlers.onSpeed(Number(this.bdoorSpeed.value)))
+  }
+
+  setBuildingDoorState(s) {
+    this.btnBdoor.textContent = s.open ? '大门：打开' : '大门：关闭'
+    this.btnBdoor.classList.toggle('is-active', s.open)
+    this.btnBdoor.setAttribute('aria-pressed', String(s.open))
+
+    if (document.activeElement !== this.bdoorSpeed) this.bdoorSpeed.value = String(s.speed)
+    if (this.bdoorSpeedValue) this.bdoorSpeedValue.textContent = formatSpeed(s.speed)
+
+    this.bdoorStatus.textContent =
+      `左扇 / 右扇 ${s.deg.toFixed(1)}° / ${s.deg.toFixed(1)}°　最大 ${s.maxDeg}°`
+  }
+
+  disableBuildingDoor(reason) {
+    this.bdoorPanel.classList.add('is-disabled')
+    if (this.btnBdoor) this.btnBdoor.disabled = true
+    if (this.bdoorSpeed) this.bdoorSpeed.disabled = true
+    this.bdoorStatus.textContent = reason || '4 号楼大门动画不可用'
+  }
+
+  // 人行通道闸机
+  bindPedGate(handlers) {
+    this.btnPed.addEventListener('click', handlers.onToggle)
+    this.pedSpeed.addEventListener('input', () => handlers.onSpeed(Number(this.pedSpeed.value)))
+  }
+
+  setPedGateState(s) {
+    this.btnPed.textContent = s.open ? '闸机：打开' : '闸机：关闭'
+    this.btnPed.classList.toggle('is-active', s.open)
+    this.btnPed.setAttribute('aria-pressed', String(s.open))
+
+    if (document.activeElement !== this.pedSpeed) this.pedSpeed.value = String(s.speed)
+    if (this.pedSpeedValue) this.pedSpeedValue.textContent = formatSpeed(s.speed)
+
+    this.pedStatus.textContent =
+      `左翼 / 右翼 ${s.deg.toFixed(1)}° / ${s.deg.toFixed(1)}°　最大 ${s.maxDeg}°`
+  }
+
+  disablePedGate(reason) {
+    this.pedPanel.classList.add('is-disabled')
+    if (this.btnPed) this.btnPed.disabled = true
+    if (this.pedSpeed) this.pedSpeed.disabled = true
+    this.pedStatus.textContent = reason || '人行通道闸机动画不可用'
   }
 
   // items: [{key,label,active}]，回调收到 key
