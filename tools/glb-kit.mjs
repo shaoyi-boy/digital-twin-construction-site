@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import * as THREE from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // GLTFExporter 在 Node 里缺 FileReader，补一个最小实现
 if (typeof globalThis.FileReader === 'undefined') {
@@ -70,6 +70,19 @@ export const PALETTE = {
   machine_orange: 0xe0731f,
   stone: 0xcccfd4,
   rail_black: 0x1a1c21,
+
+  // 绿化
+  grass: 0x5c8547,
+  hedge: 0x387038,
+  tree_trunk: 0x614733,
+  leaf_deep: 0x2e6633,
+  leaf_mid: 0x4d8a42,
+  leaf_light: 0x75a852,
+  soil: 0x6b543d,
+  flower_red: 0xd15c5c,
+  flower_gold: 0xe6bc47,
+  flower_pink: 0xd97f9a,
+  flower_white: 0xf0ece0,
 }
 
 const ALPHA = { safety_green: 0.4, net_green: 0.55, glass: 0.35 }
@@ -105,6 +118,16 @@ export function getMaterials() {
   return materialCache
 }
 
+// 同一坐标得到同一扰动值：二十面体是非索引几何，靠坐标哈希才不会把面撕开
+function hashUnit(x, y, z, seed) {
+  const q = (v) => Math.round(v * 512)
+  let n = Math.imul(q(x) + seed, 73856093)
+    ^ Math.imul(q(y) - seed, 19349663)
+    ^ Math.imul(q(z) + seed, 83492791)
+  n = Math.imul(n ^ (n >>> 13), 1274126177)
+  return (((n ^ (n >>> 16)) >>> 0) / 4294967295) * 2 - 1
+}
+
 // 部件：按材质收集几何，最后合并成少量 mesh，减少 draw call
 export class Part {
   constructor(name) {
@@ -113,6 +136,13 @@ export class Part {
   }
 
   _add(mat, geo) {
+    // 合并要求几何要么都有索引要么都没有，这里统一补上索引
+    if (!geo.index) {
+      const n = geo.attributes.position.count
+      const arr = new Uint32Array(n)
+      for (let i = 0; i < n; i += 1) arr[i] = i
+      geo.setIndex(new THREE.BufferAttribute(arr, 1))
+    }
     if (!this.buckets.has(mat)) this.buckets.set(mat, [])
     this.buckets.get(mat).push(geo)
   }
@@ -154,6 +184,49 @@ export class Part {
     return this
   }
 
+  // 低模球体，树冠 / 灌木球；lump 让表面起伏，避免标准球那种呆板的圆
+  blob(radius, pos = [0, 0, 0], scale = [1, 1, 1], mat = 'leaf_mid', detail = 1, lump = 0) {
+    let geo = new THREE.IcosahedronGeometry(1, detail)
+    if (lump > 0) {
+      const attr = geo.attributes.position
+      for (let i = 0; i < attr.count; i += 1) {
+        const x = attr.getX(i)
+        const y = attr.getY(i)
+        const z = attr.getZ(i)
+        const s = 1 + lump * hashUnit(x, y, z, 7)
+        attr.setXYZ(i, x * s, y * s, z * s)
+      }
+    }
+    // 二十面体每个面都是独立顶点，先焊接再重算法线，导出的体积能小一个量级
+    geo.deleteAttribute('normal')
+    geo = mergeVertices(geo)
+    geo.computeVertexNormals()
+    geo.scale(radius * scale[0], radius * scale[1], radius * scale[2])
+    geo.translate(pos[0], pos[1], pos[2])
+    this._add(mat, geo)
+    return this
+  }
+
+  // 两点之间的锥形杆件：树干、树枝、枝杈，半径从 rBottom 收到 rTop
+  taper(start, end, rBottom, rTop = rBottom, mat = 'tree_trunk', segments = 6) {
+    const a = new THREE.Vector3(...start)
+    const b = new THREE.Vector3(...end)
+    const dir = b.clone().sub(a)
+    const len = dir.length()
+    if (len < 1e-6) return this
+    const geo = new THREE.CylinderGeometry(rTop, rBottom, len, segments)
+    geo.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        dir.clone().normalize()
+      )
+    ))
+    const mid = a.clone().add(b).multiplyScalar(0.5)
+    geo.translate(mid.x, mid.y, mid.z)
+    this._add(mat, geo)
+    return this
+  }
+
   build() {
     const materials = getMaterials()
     const group = new THREE.Group()
@@ -178,7 +251,10 @@ export function meshCount(root) {
   root.traverse((o) => {
     if (!o.isMesh) return
     n += 1
-    tris += o.geometry.attributes.position.count / 3
+    // 有索引时按索引数算，焊接过的几何顶点数远少于三角形顶点数
+    tris += o.geometry.index
+      ? o.geometry.index.count / 3
+      : o.geometry.attributes.position.count / 3
   })
   return { meshes: n, triangles: Math.round(tris) }
 }

@@ -1,59 +1,67 @@
-# 基于数字孪生的建筑工地三维可视化管控系统
+# 基于数字孪生的建筑工地三维可视化管控漫游系统
 
-浏览器里运行的建筑工地数字孪生：整块场地由一份平面布置表装配而成，塔吊、机械、人员、风险处置都能实时驱动，温度 / 人员 / 风险三套数据互相联动。
-
-仓库包含两部分：`blender/scripts/` 是用 Python 程序化生成全部模型的建模脚本，其余为前端可视化工程。
+浏览器里跑的建筑工地三维场景。场地按 `src/config/layout.js` 的布置表装配，塔吊、工程机械、人员、风险处置都能实时操作，温度、人员、风险三块数据互相联动。
 
 ## 运行
 
-先 `npm install` 安装依赖，然后用 VS Code 的 Live Server 打开 `index.html`（页面里的 importmap 就是为 Live Server 准备的）。
+```bash
+npm install
+npm run dev
+```
 
-也可用任意静态服务器：`npx http-server . -p 8081 -c-1`。
+打开 http://localhost:5173 。
 
-> 必须通过 `http://` 访问；直接双击用 `file://` 打开会因浏览器安全策略导致 ES Module 与 GLB 加载失败。
+不想装依赖也可以，`index.html` 里用 importmap 直接指向 node_modules，起个静态服务器就行：
 
-## 目录结构
+```bash
+npx http-server . -p 8081 -c-1
+```
 
-- `index.html` 页面入口，importmap 指向本地 node_modules
-- `public/models/` 模型库，31 个 GLB，全部由 `blender/scripts/` 生成
-- `src/config/` 平面布置表 layout.js、台账文案 info.js
-- `src/core/` 渲染视口 Viewer.js、模型加载 AssetLoader.js
-- `src/scene/` 场地装配、时间环境、塔吊、机械、人员、风险处置、车辆灯光
+注意必须走 http。直接双击 `index.html` 用 `file://` 打开，浏览器会拦掉 ES Module 和 GLB 请求。
+
+## 目录
+
+- `index.html` 页面入口，右侧控制面板的 DOM 也在这里
+- `public/models/` 模型库，31 个 GLB
+- `src/config/` 场地布置表 `layout.js`、对象台账 `info.js`
+- `src/core/` 渲染视口、模型加载器
+- `src/scene/` 场地装配、时间环境、塔吊、机械、人员、风险、车辆灯光、大门与围挡
 - `src/controls/` 第一人称漫游、射线拾取
-- `src/ui/` 右侧控制面板
-- `blender/scripts/` 建模脚本（Blender 4.5 + Python）
+- `src/ui/` 控制面板逻辑
+- `blender/scripts/` Blender 建模脚本（4.5 + Python）
+- `tools/` Node 端建模脚本，大门、绿化带等几个模型用它生成
 
 ## 建模
 
-`blender/scripts/` 下用 MeshBuilder 拼基本体（盒 / 梁 / 柱 / 锥）搭出模型，按材质合批后导出 glTF。全部尺寸集中在 `config.py`，改参数即可整体调整：
+`blender/scripts/` 里用 `MeshBuilder` 把盒子、梁、圆柱、锥体拼成模型，按材质合批后导出 glTF。尺寸集中在 `config.py`，材质在 `materials.py`。
 
-- `config.py` 尺寸参数表；`materials.py` 材质表
-- `utils.py` MeshBuilder 与导出工具
-- `parts_structure.py` 楼栋框架、塔吊、脚手架、基坑
+- `parts_structure.py` 楼栋、塔吊、脚手架、基坑
 - `parts_machine.py` 挖掘机、翻斗车、搅拌车、路灯
-- `parts_facility.py` 板房生活区、大门、围挡、堆场、仓库、场地道路、休息棚、六种工人模型
-- `build_models.py` 批量生成入口；`render_preview.py` 生成预览图
+- `parts_facility.py` 生活区、大门、围挡、堆场、仓库、道路、休息棚、工人
+- `build_models.py` 批量生成入口
 
 ```bash
 # 在 blender/scripts 目录下执行，生成全部模型
 blender --background --python build_models.py
 
-# 只生成指定模型
+# 只生成指定的几个
 blender --background --python build_models.py -- labor_camp tower_crane
 ```
 
-生成的 GLB 位于 `blender/output/glb/`，复制到 `public/models/` 后前端即可使用（构建产物目录已在 `.gitignore` 中忽略）。
+输出在 `blender/output/glb/`，复制到 `public/models/` 前端就能用。
 
-## 主要功能
+`tools/` 下是后来补的 Node 版建模脚本，用于 Blender 不方便改的模型（工地大门、三栋楼、绿化带），直接 `node tools/xxx.mjs` 生成到 `public/models/`。
 
-- 场地与道路按平面布置表自动铺满，共 93 个场景对象
-- 在建楼栋与基坑、四道外脚手架，4 号楼为带玻璃幕墙的近完工外观
-- 塔吊回转 / 小车变幅 / 吊钩升降，各带速度倍率与自动模式
-- 挖掘机、翻斗车、搅拌车动画，工地大门可开合
-- 36 名工人分 7 个作业分区，含六种工种模型，支持走路动作与一键显隐
-- 失火蔓延 / 断电 / 机械故障三类风险，并配五项处置措施
-- 温度、人员、风险三方数据联动：起火分区升温、人员撤离到集合点、处置后回岗
-- 清晨 / 正午 / 夜晚 / 凌晨四套光照预设，一键恢复默认
+## 功能
+
+- 场地、道路、围挡按布置表铺满，场景对象 78 个
+- 在建楼栋与基坑、四道外脚手架，4 号楼带玻璃幕墙，门能开
+- 塔吊回转、小车变幅、吊钩升降，带速度倍率和自动模式
+- 挖掘机、自卸车、搅拌车动画；工地大门与人行翼闸可开合
+- 36 名工人分 7 个作业区，六种工种模型，支持一键显隐
+- 失火蔓延、断电、机械故障三类风险，配五项处置措施
+- 起火后分区升温、人员撤到集合点，处置完再回岗
+- 清晨、正午、夜晚、凌晨四套光照，一键恢复默认
 
 ## 技术栈
 

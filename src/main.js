@@ -3,10 +3,12 @@ import { Viewer } from './core/Viewer.js'
 import { AssetLoader } from './core/AssetLoader.js'
 import { setupEnvironment } from './scene/Environment.js'
 import { SiteBuilder } from './scene/SiteBuilder.js'
+import { Surroundings } from './scene/Surroundings.js'
 import { Machines } from './scene/Machines.js'
 import { Crane } from './scene/Crane.js'
 import { SiteGate } from './scene/SiteGate.js'
 import { GateWing } from './scene/GateWing.js'
+import { TruckShuttle } from './scene/TruckShuttle.js'
 import { BuildingDoor } from './scene/BuildingDoor.js'
 import { VehicleLights } from './scene/VehicleLights.js'
 import { Views } from './scene/Views.js'
@@ -31,7 +33,7 @@ async function bootstrap() {
   const viewer = new Viewer(els.canvas)
   const env = setupEnvironment(viewer)
 
-  // 时间环境：4 个时刻预设，点一下平滑过渡，默认正午
+  // 时间预设，一个按钮切一个时段
   hud.renderTimeButtons(env.list, (key) => {
     env.setTimePreset(key)
     hud.setTimeState(env.activeKey, env.statusText)
@@ -39,7 +41,7 @@ async function bootstrap() {
   hud.setTimeState(env.activeKey, env.statusText)
   viewer.onUpdate((dt) => env.update(dt))
 
-  // 加载模型，进度条按已完成个数走
+  // 进度条按模型个数算，不是字节
   const loader = new AssetLoader((loaded, total) => {
     const pct = total ? Math.min(100, Math.round((loaded / total) * 100)) : 0
     els.fill.style.width = `${pct}%`
@@ -49,15 +51,23 @@ async function bootstrap() {
   hud.setStatus(`正在加载模型（0/${MODEL_FILES.length}）…`)
   await loader.loadAll(MODEL_FILES)
 
-  // 按平面布置表把模型摆进场地，再按实际包围盒自动取景
+  // 摆完位置再按包围盒取景
   const builder = new SiteBuilder(viewer, loader)
   const objects = builder.build()
   if (objects.length) viewer.frameBounds(builder.getBounds())
 
+  // 工地外面的城市，只做远景：地面、路网、楼群、绿化、水面、桥和路上的车
+  const city = new Surroundings(viewer, loader)
+  viewer.onUpdate((dt) => {
+    city.update(dt)
+    // 楼里的灯和路灯跟着时段亮灭
+    city.setNight(env.nightLevel)
+  })
+
   hud.renderObjectList(objects)
   hud.setStatus(`已加载 ${MODEL_FILES.length} 个模型，场景中共 ${objects.length} 个对象`)
 
-  // 车辆灯光：总开关控制作业车辆与搅拌车的前照灯 / 点光源
+  // 车辆灯光就一个总开关
   const vehicleLights = new VehicleLights(objects)
   hud.bindVehicleLights(() => {
     const on = vehicleLights.toggle()
@@ -65,7 +75,7 @@ async function bootstrap() {
   })
   hud.setVehicleLightState(vehicleLights.active)
 
-  // 仓库室内补两盏暖光点光源，漫游进去也看得清
+  // 仓库里补两盏灯，不然漫游进去全黑
   const warehouse = objects.find((o) => o.userData?.label === '临时仓库')
   if (warehouse) {
     for (const dx of [-5.2, 5.2]) {
@@ -75,12 +85,12 @@ async function bootstrap() {
     }
   }
 
-  // 视角切换：自动取景后的机位记为「默认视角」
+  // 自动取景的机位就存成默认视角
   const views = new Views(viewer)
   views.setHomeFromCamera()
   viewer.onUpdate((dt) => views.update(dt))
 
-  // 土方机械动画：每台一个开关 + 一个速度倍率，可同时动
+  // 每台机械一个开关一个倍率
   const machines = new Machines(builder.machines)
   if (machines.available) {
     viewer.onUpdate((dt) => machines.update(dt))
@@ -89,15 +99,14 @@ async function bootstrap() {
         machines.toggle(key)
         hud.setAnimState(machines.list)
       },
-      // 速度倍率只改快慢，不重置相位、不影响启停
+      // 只改快慢，别重置相位
       onSpeed: (key, v) => machines.setSpeed(key, v),
     })
   } else {
     hud.buildAnimButtons([], { onToggle: () => {}, onSpeed: () => {} })
   }
 
-  // 塔吊：回转 + 小车变幅 + 吊钩升降，共用一条 update 缓动，
-  // 三个动作可同时进行，各有速度倍率
+  // 回转、变幅、升降共用一条 update，可以同时跑
   const craneObj = objects.find((o) => o.userData?.label === '塔吊')
   let crane = null
   if (craneObj) {
@@ -133,7 +142,7 @@ async function bootstrap() {
       })
       viewer.onUpdate((dt) => {
         crane.update(dt)
-        // 回转角 / 幅度 / 绳长一直在变，每帧回写面板
+        // 数值每帧都在变，只能跟着回写
         hud.setCraneState(crane.state)
       })
       hud.setCraneState(crane.state)
@@ -144,7 +153,7 @@ async function bootstrap() {
     hud.disableCrane('场景中没有塔吊对象')
   }
 
-  // 大门开合：两扇门各自绕铰链轴转，可反复切换，带速度倍率
+  // 两扇门各绕自己那侧的铰链转
   const gateObj = objects.find((o) => o.userData?.label === '工地大门')
   let gate = null
   if (gateObj) {
@@ -162,7 +171,6 @@ async function bootstrap() {
       })
       viewer.onUpdate((dt) => {
         gate.update(dt)
-        // 开合角度一直在变，每帧回写面板
         hud.setGateState(gate.state)
       })
       hud.setGateState(gate.state)
@@ -173,7 +181,7 @@ async function bootstrap() {
     hud.disableGate('场景中没有大门对象')
   }
 
-  // 人行通道翼闸：透明挡板独立开合
+  // 闸机挡板单独开合
   let pedGate = null
   if (gateObj) {
     pedGate = new GateWing(gateObj)
@@ -200,7 +208,37 @@ async function bootstrap() {
     hud.disablePedGate('场景中没有大门对象')
   }
 
-  // 4 号楼首层入口大门：程序化门扇，独立开关与速度
+  // 2 号翻斗车往返：默认停在车位待命，控制面板点运行后出大门上环路跑一圈再回场停车。
+  // 大门靠车辆感应自动开合；路上会和城市车辆互相避让。
+  const truck2Obj = objects.find((o) => o.userData?.label === '自卸翻斗车 2 号（停放）')
+  let truck2 = null
+  if (truck2Obj) {
+    truck2 = new TruckShuttle(truck2Obj, { gate, city })
+    if (truck2.available) {
+      hud.bindTruck({
+        onToggle: () => {
+          truck2.toggle()
+          hud.setTruckState(truck2.state)
+        },
+        onSpeed: (v) => {
+          truck2.setSpeed(v)
+          hud.setTruckState(truck2.state)
+        },
+      })
+      viewer.onUpdate((dt) => {
+        truck2.update(dt)
+        hud.setTruckState(truck2.state)
+      })
+      hud.setTruckState(truck2.state)
+    } else {
+      hud.disableTruck(truck2.warning)
+      console.warn('[TruckShuttle]', truck2.warning)
+    }
+  } else {
+    hud.disableTruck('场景中没有 2 号翻斗车')
+  }
+
+  // 4 号楼门扇是代码里生成的，开关独立
   const building4Obj = objects.find((o) => o.userData?.label === '在建楼层 4 号')
   let buildingDoor = null
   if (building4Obj) {
@@ -228,8 +266,7 @@ async function bootstrap() {
     hud.disableBuildingDoor('场景中没有 4 号楼')
   }
 
-  // 人员：多模型施工队。worker.glb 必需，位置工种模型
-  // （hoe / plan / cement / tech / foreman）允许缺失，缺失的退回普通工人
+  // 只有 worker.glb 必需，其他工种缺了就退回普通工人
   let people = null
   for (let attempt = 0; attempt < 10; attempt += 1) {
     for (const file of WORKER_MODEL_FILES) {
@@ -256,11 +293,10 @@ async function bootstrap() {
     hud.disablePeople('worker.glb 未就绪，人员系统暂不可用')
   }
 
-  // 风险模拟：失火（真实蔓延）/ 断电（渐进停电）/ 机械故障，可同时开启
+  // 三种风险可以叠着开
   const risks = new Risks(viewer, { root: builder.root, machines })
   viewer.onUpdate((dt) => risks.update(dt))
 
-  // 人员「工地态势」面板 + 故障联动
   const refreshPeople = () => {
     if (!people) return
     hud.updatePeople(people.getStats(), {
@@ -275,7 +311,7 @@ async function bootstrap() {
     hud.setMeasureState(risks.measures)
   }
 
-  // 人员显示开关：只影响可见性，人数与分区统计照常反映真实状态
+  // 隐藏只改可见性，人数统计照旧
   if (people) {
     hud.bindPeopleVisibility(() => {
       people.toggleVisible()
@@ -302,8 +338,7 @@ async function bootstrap() {
   })
   hud.setRiskStatus(risks.statusText)
 
-  // 故障时受影响分区的人撤离到集合点，解除后各自回岗；
-  // 同时每帧把火场热浪强度接到环境（曝光 / 雾色）
+  // 热浪强度每帧跟着火走，疏散只在分区变化时重算
   let hazardSig = ''
   const applyLinkage = () => {
     env.setHeat(risks.fireHeat)
@@ -320,7 +355,7 @@ async function bootstrap() {
   }
   viewer.onUpdate(() => applyLinkage())
 
-  // 每秒刷新一次人员面板与风险 / 处置按钮
+  // 面板一秒刷一次就够
   let panelAcc = 0
   viewer.onUpdate((dt) => {
     panelAcc += dt
@@ -333,12 +368,13 @@ async function bootstrap() {
   refreshRisks()
   refreshPeople()
 
-  // 第一人称漫游
   const roam = new RoamController(viewer, {
     siteRoot: builder.root,
+    // 街区楼体的碰撞外轮廓，走出围挡后靠它挡人
+    city,
     spawn: ROAM_SPAWN.position,
     yaw: ROAM_SPAWN.yaw,
-    // 模式与指针锁定的变化都通过回调刷界面，界面不反向依赖三维
+    // 界面别反过来查三维，状态靠回调往外推
     onStateChange: (controller) => {
       hud.setMode(controller.active ? 'roam' : 'orbit', controller.isLocked)
     },
@@ -350,20 +386,20 @@ async function bootstrap() {
     else roam.exit()
   })
   hud.bindOverlayClick(() => roam.lockPointer())
-  // Esc 会解除指针锁定，点一下画面直接继续
+  // Esc 解锁之后，点画面能接着漫游
   els.canvas.addEventListener('click', () => {
     if (roam.active && !roam.isLocked) roam.lockPointer()
   })
   hud.setMode('orbit')
 
-  // 视角按钮：点任意预设都先退出漫游，再平滑飞过去
+  // 飞视角前先退漫游，不然两边抢相机
   hud.renderViewButtons([{ key: 'home', label: '默认视角' }, ...views.list], (key) => {
     if (roam.active) roam.exit()
     hud.setViewActive(views.go(key))
   })
   hud.setViewActive(views.activeKey)
 
-  // 鼠标点选：单击模型弹出带台账信息，漫游模式下不响应
+  // 漫游模式下不响应点选
   const selector = new Selector(viewer, {
     root: builder.root,
     isEnabled: () => !roam.active,
@@ -380,58 +416,51 @@ async function bootstrap() {
   viewer.onUpdate(() => selector.update())
   hud.bindInfoClose(() => selector.clear())
 
-  // 「恢复默认」：一键把整个应用状态复位。
-  // 全部复用各子系统已有的 API，时间 / 视角 / 塔吊复位都走原有缓动，
-  // 不会硬切，也不打断进行中的动画
+  // 恢复默认，都走各模块自己的接口，别直接改数值硬切
   const resetAll = () => {
-    // 时间环境 → 正午 12:00
     env.setTimePreset('noon')
     hud.setTimeState(env.activeKey, env.statusText)
 
-    // 漫游 → 关
     if (roam.active) roam.exit()
 
-    // 相机 → 默认视角
     hud.setViewActive(views.go('home'))
 
-    // 风险模拟 → 全部解除
     risks.clear()
     refreshRisks()
 
-    // 机械 → 全部停机，每台速度回 1.0×
+    // 停机之外速度也得回 1.0×
     machines.stopAll()
     for (const rig of machines.rigs) machines.setSpeed(rig.key, 1)
     hud.setAnimState(machines.list)
 
-    // 车辆灯光 → 关
     vehicleLights.off()
     hud.setVehicleLightState(vehicleLights.active)
 
-    // 塔吊 → 回转停、自动变幅 / 升降关，幅度 / 绳长 / 三个速度回初始
     if (crane && crane.available) {
       crane.reset()
       hud.setCraneState(crane.state)
     }
 
-    // 大门 → 关闭，速度回 1.0×
     if (gate && gate.available) {
       gate.reset()
       hud.setGateState(gate.state)
     }
 
-    // 4 号楼大门 → 关闭，速度回 1.0×
+    if (truck2 && truck2.available) {
+      truck2.reset()
+      hud.setTruckState(truck2.state)
+    }
+
     if (buildingDoor && buildingDoor.available) {
       buildingDoor.reset()
       hud.setBuildingDoorState(buildingDoor.state)
     }
 
-    // 人行通道闸机 → 关闭，速度回 1.0×
     if (pedGate && pedGate.available) {
       pedGate.reset()
       hud.setPedGateState(pedGate.state)
     }
 
-    // 人员 → 回岗并恢复显示；环境热浪归零
     if (people) {
       people.reset()
       hud.setPeopleVisible(people.visible)
@@ -442,15 +471,14 @@ async function bootstrap() {
   }
   hud.bindResetDefaults(resetAll)
 
-  // 收起遮罩，开始渲染
   els.loading.classList.add('is-hidden')
   viewer.start()
 
-  // 方便在浏览器控制台里调试
+  // 控制台里调参用
   window.__site__ = {
-    viewer, env, loader, builder, machines, crane, gate, pedGate, buildingDoor, vehicleLights, views,
+    viewer, env, loader, builder, city, machines, crane, gate, pedGate, buildingDoor, truck2, vehicleLights, views,
     risks, people, roam, selector, hud, objects,
-    // 供调试 / 自动化验证手动推进联动与面板刷新
+    // 测试脚本会手动调这两个推进联动
     refreshRisks, refreshPeople, syncLinkage: applyLinkage,
   }
 }

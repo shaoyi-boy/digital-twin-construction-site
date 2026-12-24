@@ -1,13 +1,12 @@
 import * as THREE from 'three'
 
-// 南侧围挡西段（大门左侧）的智慧工地信息大屏。
-// 幅宽控制在 3 块围挡板以内，左端不越过场地最左侧围栏（x=-55），朝场外。
+// 南侧围挡西段（大门左边）的信息大屏，宽度不超 3 块板，左端别越过 x=-55，朝场外
 
 const SCREEN_W = 6.0
 const SCREEN_H = 1.76
 const CENTER_X = -48.45
 const CENTER_Y = (0.34 + 2.10) / 2
-const WALL_Z = 55.06 // 南侧围挡外侧（+Z）立柱表面
+const WALL_Z = 55.06 // 南侧围挡外柱面，+Z 那侧
 const OUT = 1
 
 const CANVAS_W = 1536
@@ -35,7 +34,6 @@ function drawScreen(ctx, w, h) {
     ctx.stroke()
   }
 
-  // 顶部标题栏
   ctx.fillStyle = 'rgba(18, 58, 86, .88)'
   ctx.fillRect(0, 0, w, 50)
   ctx.fillStyle = '#4fd8c4'
@@ -53,7 +51,6 @@ function drawScreen(ctx, w, h) {
   const colL = 18
   const colR = 660
 
-  // 左：建筑蓝图
   ctx.textAlign = 'left'
   ctx.fillStyle = '#4fd8c4'
   ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
@@ -80,7 +77,6 @@ function drawScreen(ctx, w, h) {
       ctx.strokeRect(bx + 16 + j * 56, by + 10 + i * 20, 34, 11)
     }
   }
-  // 塔吊示意
   ctx.strokeStyle = 'rgba(255, 196, 80, .9)'
   ctx.beginPath()
   ctx.moveTo(bx + bw + 24, by + bh)
@@ -92,7 +88,6 @@ function drawScreen(ctx, w, h) {
   ctx.moveTo(bx + bw + 96, by + 28)
   ctx.lineTo(bx + bw + 96, by + 66)
   ctx.stroke()
-  // 尺寸标注
   ctx.strokeStyle = 'rgba(150, 200, 225, .7)'
   ctx.beginPath()
   ctx.moveTo(bx, by + bh + 12)
@@ -103,7 +98,6 @@ function drawScreen(ctx, w, h) {
   ctx.textAlign = 'center'
   ctx.fillText('18.0 m  ×  18.0 m   9F', bx + bw / 2, by + bh + 28)
 
-  // 左：项目概况
   ctx.textAlign = 'left'
   ctx.fillStyle = '#4fd8c4'
   ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
@@ -126,7 +120,6 @@ function drawScreen(ctx, w, h) {
     ctx.fillText(v, colL + 76, y)
   })
 
-  // 右：机械数量
   ctx.fillStyle = '#4fd8c4'
   ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
   ctx.fillText('机械与安全  MACHINERY & SAFETY', colR, 78)
@@ -158,7 +151,6 @@ function drawScreen(ctx, w, h) {
   ctx.fillText('进入现场请正确佩戴安全帽、系好帽带；', colR, 278)
   ctx.fillText('临边洞口注意防护，禁止高空抛物。', colR, 306)
 
-  // 底部安全标语条，填满剩余高度
   ctx.fillStyle = 'rgba(20, 62, 92, .85)'
   ctx.fillRect(colR, 340, w - colR - 18, 66)
   ctx.fillStyle = '#9fe8c8'
@@ -183,7 +175,7 @@ export function buildInfoScreen() {
   tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 8
 
-  // 背板：贴在围挡外侧立柱表面，厚度 0.04，略微嵌入柱子避免共面
+  // 背板贴柱面，往里嵌一点，防共面
   const back = new THREE.Mesh(
     new THREE.BoxGeometry(SCREEN_W + 0.04, SCREEN_H + 0.08, 0.04),
     new THREE.MeshStandardMaterial({ color: 0x1b252e, roughness: 0.8, metalness: 0.2 })
@@ -191,7 +183,7 @@ export function buildInfoScreen() {
   back.position.set(CENTER_X, CENTER_Y, WALL_Z + OUT * 0.01)
   group.add(back)
 
-  // 屏幕本体，朝场外 +Z
+  // 屏面朝场外 +Z
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(SCREEN_W - 0.10, SCREEN_H - 0.10),
     new THREE.MeshBasicMaterial({ map: tex })
@@ -200,7 +192,6 @@ export function buildInfoScreen() {
   screen.name = 'InfoScreenPanel'
   group.add(screen)
 
-  // 四边铝型材边框
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a4650, roughness: 0.55, metalness: 0.6 })
   const rim = 0.08
   const frameDepth = 0.07
@@ -216,7 +207,6 @@ export function buildInfoScreen() {
     group.add(bar)
   }
 
-  // 顶部灯带
   const lamp = new THREE.Mesh(
     new THREE.BoxGeometry(SCREEN_W - 0.12, 0.05, 0.05),
     new THREE.MeshStandardMaterial({ color: 0xfaf5db, emissive: 0x8ad8ff, emissiveIntensity: 0.8 })

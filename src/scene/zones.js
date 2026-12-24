@@ -1,13 +1,13 @@
-// 施工现场作业分区，人员系统和风险模拟共用。
+// 作业分区，人员系统和风险模拟都读这份
 
-// rect = [中心x, 中心z, 半宽x, 半高z]，坐标同 layout.js，+Z 是大门一侧
+// rect = [中心x, 中心z, 半宽x, 半高z]，跟 layout.js 同一套坐标，+Z 朝大门
 export const ZONES = [
   {
     key: 'structure',
     label: '主体结构楼层内',
-    // 四栋楼各占 18×18
+    // 四栋楼各 18×18
     rects: [[-3, -2, 7.5, 7.5], [-3, 28, 7.5, 7.5], [-30, 28, 7.5, 7.5], [-30, -2, 7.5, 7.5]],
-    flammable: true, // 脚手架密目网易燃
+    flammable: true, // 密目网一点就着
     headcount: 10,
   },
   {
@@ -26,14 +26,14 @@ export const ZONES = [
     key: 'material',
     label: '材料堆场 / 钢筋加工区',
     rects: [[30, 10, 12, 10]],
-    flammable: true, // 木模板、方木、沥青等易燃
+    flammable: true, // 木模板、方木、沥青，都是能烧的
     headcount: 5,
   },
   {
     key: 'warehouse',
     label: '仓库内',
     rects: [[44, -9, 7, 5]],
-    flammable: true, // 型材、模板、电缆盘可燃
+    flammable: true,
     headcount: 3,
   },
   {
@@ -54,10 +54,10 @@ export function zoneByKey(key) {
   return ZONES.find((z) => z.key === key)
 }
 
-// 矩形面积权重，随机撒点用
+// 撒点按面积加权
 export function rectArea([, , hx, hz]) {
   return hx * hz * 4
 }
 
-// 紧急集合点，大门内侧主路上，疏散时工人往这集中
+// 紧急集合点，就在大门里面那条主路上
 export const ASSEMBLY = { x: -39, z: 44, hx: 7, hz: 4 }

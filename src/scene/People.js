@@ -1,10 +1,8 @@
 import * as THREE from 'three'
 import { ZONES, rectArea, ASSEMBLY } from './zones.js'
 
-// 工地人员：克隆低模工人成一支施工队，按 zones.js 的分区撒点，程序化走路/跑动（无骨骼）。
-// 状态 work/evac/safe/return，与风险联动由 main 按 Risks 的分区调 setHazard()，解除后 returnAll()。
+// 状态机 work/evac/safe/return，风险那边按分区调 setHazard，解除后 returnAll
 
-// 工人模型清单（key 内部用，file 为 public/models 下的文件名）
 export const WORKER_MODELS = [
   { key: 'worker', file: 'worker.glb', label: '普通工人' },
   { key: 'hoe', file: 'worker_hoe.glb', label: '持镐工人' },
@@ -14,10 +12,9 @@ export const WORKER_MODELS = [
   { key: 'foreman', file: 'worker_foreman.glb', label: '包工头' },
 ]
 
-// main.js 需要加载的模型文件清单
 export const MODEL_FILES = WORKER_MODELS.map((m) => m.file)
 
-// 分区 → 人员构成，每区总数与 zones.js 的 headcount 一致
+// 得跟 zones.js 里的 headcount 对上
 const ZONE_ALLOC = {
   structure: [['plan', 5], ['worker', 2], ['tech', 2], ['foreman', 1]],
   crane: [['plan', 2], ['worker', 1], ['cement', 1], ['tech', 1]],
@@ -28,38 +25,30 @@ const ZONE_ALLOC = {
   gate: [['worker', 2], ['foreman', 1]],
 }
 
-// 撤离 / 归位的移动速度（m/s）
 const WALK_SPEED = 6.0
-// 到位判定（m）
 const ARRIVE_EPS = 0.5
-// 集合点排布参数
 const SLOT_COLS = 6
 const SLOT_SPACING = 1.6
 
-// 站立↔移动的混合时长（s）
 const BLEND_TIME = 0.4
-// 步态摆幅（rad）= 基值 + 速度系数 × 速度
+// 摆幅 = 基值 + 系数 × 速度
 const LEG_AMP_BASE = 0.3
 const LEG_AMP_SPEED = 0.085
-// 手臂摆幅相对腿的比例
 const ARM_RATIO = 0.75
-// 行进时手臂前抬偏置
 const ARM_BIAS_BASE = 0.1
 const ARM_BIAS_SPEED = 0.045
-// 行进时躯干前倾角（rad）
 const LEAN_BASE = 0.03
 const LEAN_SPEED = 0.02
-// 行进时上下起伏幅度（m）
 const WALK_BOB = 0.055
 
-// 安全帽 / 反光背心配色，避免一队人长得一样
+// 帽子背心随便换色
 const HELMET_COLORS = [0xf7c948, 0xffd21e, 0xff7a1a, 0x2f6bff, 0x36c94f, 0xf2f2f2]
 const VEST_COLORS = [0xff6a13, 0xffc515, 0xcdf24a, 0x35d0c0, 0xff4d3d]
 
-// 工具 / 道具类材质：保持原色，不做随机偏色（镐柄、水泥袋、图纸等）
+// 镐柄、水泥袋、图纸这些别乱上色
 const TOOL_MATERIAL = /wood|timber|handle|bag|sack|cement|concrete|paper|blueprint|drawing|hoe|clipboard|roll|board/i
 
-// 固定种子伪随机：站位随机但可复现
+// 固定种子，站位可复现
 function mulberry32(seed) {
   let a = seed >>> 0
   return function rand() {
@@ -71,7 +60,7 @@ function mulberry32(seed) {
   }
 }
 
-// 在分区的某个矩形内随机取一点（按面积加权选矩形，四边各留 1m）
+// 按面积加权挑矩形，四边各留 1m
 function sampleInZone(zone, rand) {
   const rects = zone.rects
   const totalW = rects.reduce((s, r) => s + rectArea(r), 0)
@@ -87,7 +76,7 @@ function sampleInZone(zone, rand) {
   return { x: cx + (rand() * 2 - 1) * mx, z: cz + (rand() * 2 - 1) * mz }
 }
 
-// 某分区的人员构成；缺失或数量不符时用普通工人补齐 / 截断
+// 数量对不上就补 / 截普通工人
 function allocationFor(zone) {
   const spec = ZONE_ALLOC[zone.key]
   const out = []
@@ -110,9 +99,7 @@ export class People {
     this.profiles = {}
     this.time = 0
     this._hazard = new Set()
-    // 全部人员的显隐开关，默认可见
     this.visible = true
-    // 实测每帧耗时（ms，指数平滑）
     this.costMs = 0
 
     this.root = new THREE.Group()
@@ -129,7 +116,7 @@ export class People {
       return
     }
 
-    // 逐个取模型副本：worker.glb 必需，其余缺失时该分区回退普通工人
+    // worker.glb 是必需的，其他模型缺了就退回普通工人
     const bases = {}
     for (const m of WORKER_MODELS) {
       const b = assets.clone(m.file)
@@ -141,7 +128,7 @@ export class People {
       return
     }
 
-    // 每个可用模型只算一次动画剖面
+    // 每个模型只算一次
     for (const key of Object.keys(bases)) {
       this.profiles[key] = buildProfile(bases[key])
     }
@@ -160,7 +147,7 @@ export class People {
         const obj = base.clone(true)
         obj.name = `工人 ${index + 1}`
         const p = sampleInZone(zone, rand)
-        obj.position.set(p.x, 0, p.z) // 模型原点在脚下，y=0 即站在地面
+        obj.position.set(p.x, 0, p.z) // 原点在脚下，y=0 就是地面
         obj.rotation.y = rand() * Math.PI * 2
         obj.traverse((o) => {
           if (!o.isMesh) return
@@ -171,7 +158,7 @@ export class People {
         obj.visible = this.visible
         this.root.add(obj)
 
-        // 取克隆上的躯干 / 四肢节点（名字一致，克隆后仍在）
+        // 克隆完节点名还在，按名字捞
         let body = null
         let legL = null
         let legR = null
@@ -201,11 +188,11 @@ export class People {
           homeZone: zone.key,
           state: 'work',
           target: new THREE.Vector3(p.x, 0, p.z),
-          phase: rand() * Math.PI * 2,  // 步态相位，随机错开
-          phase0: rand() * Math.PI * 2, // 站立晃动相位
+          phase: rand() * Math.PI * 2,  // 相位错开，免得齐步走
+          phase0: rand() * Math.PI * 2,
           bobSpeed: 1.0 + rand() * 0.7,
-          speed: 0, // 实际行进速度（m/s，指数平滑）
-          blend: 0, // 站立↔移动混合系数（0=站立，1=移动）
+          speed: 0,
+          blend: 0, // 0=站 1=走
           mats,
         })
         this.modelCount[key] = (this.modelCount[key] || 0) + 1
@@ -213,7 +200,6 @@ export class People {
       }
     }
 
-    // 预分配集合点站位
     this.workers.forEach((w, i) => { w.slot = this._slotFor(i) })
     this.available = true
   }
@@ -222,7 +208,6 @@ export class People {
     return this.workers.length
   }
 
-  // 集合点站位：6 列网格，围绕 ASSEMBLY 居中排布
   _slotFor(i) {
     const col = i % SLOT_COLS
     const row = Math.floor(i / SLOT_COLS)
@@ -232,7 +217,7 @@ export class People {
     return new THREE.Vector3(x, 0, z)
   }
 
-  // 设受影响分区：分区内工人立即撤离；传 'all' 表示全场疏散
+  // 传 'all' 就整场撤
   setHazard(zoneKeys) {
     const all = zoneKeys === 'all'
     this._hazard = new Set(all ? ZONES.map((z) => z.key) : zoneKeys)
@@ -245,7 +230,6 @@ export class People {
     }
   }
 
-  // 风险解除：已撤离的工人走回自己的岗位
   returnAll() {
     this._hazard.clear()
     for (const w of this.workers) {
@@ -256,7 +240,6 @@ export class People {
     }
   }
 
-  // 恢复默认：所有人瞬回岗位并恢复显示（幂等）
   reset() {
     this._hazard.clear()
     this.setVisible(true)
@@ -270,7 +253,7 @@ export class People {
     }
   }
 
-  // 显示 / 隐藏全部工人对象；只影响可见性，人数统计照常反映真实状态
+  // 只动显隐，统计照旧按真实状态
   setVisible(visible) {
     this.visible = !!visible
     for (const w of this.workers) w.obj.visible = this.visible
@@ -308,24 +291,22 @@ export class People {
           const pz = pos.z
           pos.x += (dx / dist) * step
           pos.z += (dz / dist) * step
-          // 朝行进方向转身（模型正面朝 +X）
+          // 模型正面朝 +X，yaw 按这个算
           const yaw = Math.atan2(-dz, dx)
           w.obj.rotation.y = lerpAngle(w.obj.rotation.y, yaw, 1 - Math.exp(-dt * 8))
           if (dt > 0) inst = Math.hypot(pos.x - px, pos.z - pz) / dt
         }
       }
 
-      // 实际速度，指数平滑
       w.speed += (inst - w.speed) * speedK
 
-      // 站立↔移动混合，smoothstep 缓入缓出
       const targetB = moving ? 1 : 0
       if (w.blend < targetB) w.blend = Math.min(targetB, w.blend + dt / BLEND_TIME)
       else if (w.blend > targetB) w.blend = Math.max(targetB, w.blend - dt / BLEND_TIME)
       const b = w.blend * w.blend * (3 - 2 * w.blend)
       const idle = 1 - b
 
-      // 步频由实际速度 / 腿长推出，步幅≈地面位移，脚不打滑；无四肢的模型也照样推进相位
+      // 步频按 速度/步幅 推，脚基本不打滑
       const ampFull = LEG_AMP_BASE + LEG_AMP_SPEED * w.speed
       const stride = Math.max(0.35, 2 * w.prof.legLen * Math.sin(Math.min(1.3, ampFull)))
       const omega = Math.PI * (w.speed / stride)
@@ -342,31 +323,27 @@ export class People {
         const ls = w.prof.leanSign
         const r = w.prof.rest
 
-        // 左右腿反相；臂与同侧腿反相，行进时整体前抬
+        // 左右腿反相，手臂跟同侧腿反相，走起来再整体前抬
         w.legL.rotation[ax] = r.legL[ax] + sg * legAmp * s + idle * Math.sin(t * 0.8 + w.phase0) * 0.02
         w.legR.rotation[ax] = r.legR[ax] - sg * legAmp * s + idle * Math.sin(t * 0.8 + w.phase0 + 1.7) * 0.02
         w.armL.rotation[ax] = r.armL[ax] + sg * (bias - armAmp * s) + idle * Math.cos(t * 0.7 + w.phase0) * 0.02
         w.armR.rotation[ax] = r.armR[ax] + sg * (bias + armAmp * s) + idle * Math.cos(t * 0.7 + w.phase0 + 1.9) * 0.02
 
-        // 躯干：行进前倾 + 站立微量重心移位
         if (w.body) {
           const lean = (LEAN_BASE + LEAN_SPEED * w.speed) * b
           w.body.rotation[lx] = r.body[lx] + ls * lean + idle * Math.sin(t * 0.6 + w.phase0) * 0.02
         }
       }
 
-      // 上下起伏：站立慢呼吸，移动随步态
       pos.y = Math.sin(t * w.bobSpeed + w.phase0) * 0.012 * idle + Math.abs(Math.sin(w.phase)) * WALK_BOB * b
 
-      // 站立偶发微转
       if (idle > 0) w.obj.rotation.y += Math.sin(t * 0.35 + w.phase0) * 0.0012 * idle
     }
 
-    // 实测每帧耗时
     this.costMs = this.costMs * 0.9 + (performance.now() - t0) * 0.1
   }
 
-  // 连续跑若干帧取平均耗时（ms/帧），供验证脚本读
+  // 验证脚本读这个数
   benchmark(frames = 120, dt = 1 / 60) {
     if (!this.available) return 0
     const t0 = performance.now()
@@ -374,7 +351,6 @@ export class People {
     return (performance.now() - t0) / frames
   }
 
-  // 面板用：实时人数统计（含模型构成；与显隐无关）
   getStats() {
     let working = 0
     let returning = 0
@@ -397,7 +373,7 @@ export class People {
       total: this.total,
       working,
       returning,
-      // 在场只算在岗的；撤离与归位途中都算「疏散中」
+      // 归位路上也算疏散中
       onSite: working,
       evacuating: evacuating + returning,
       evacMoving: evacuating,
@@ -409,16 +385,14 @@ export class People {
   }
 }
 
-// 角度插值（走最短弧）
+// 走最短弧
 function lerpAngle(a, b, k) {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI
   if (d < -Math.PI) d += Math.PI * 2
   return a + d * k
 }
 
-// 动画剖面：从模型里读出腿长 / 摆动轴 / 前倾轴 / 静止姿态
-
-// 建立某模型的动画剖面；子节点缺失时 haveLimbs=false，只做根节点呼吸起伏，不报错
+// 子节点缺了 haveLimbs=false，就只做整体起伏
 function buildProfile(base) {
   const named = {}
   base.traverse((o) => { if (o.name) named[o.name] = o })
@@ -440,7 +414,7 @@ function buildProfile(base) {
     swingAxis = cal.axis
     swingSign = cal.sign
   }
-  // 前倾轴 = 与朝向垂直的水平轴；符号取「上身倒向行进方向为正」
+  // 前倾轴跟朝向垂直，符号按上身前倒为正
   const leanAxis = facing.axis === 'x' ? 'z' : 'x'
   const leanSign = (facing.axis === 'x' ? -1 : 1) * facing.sign
 
@@ -452,7 +426,7 @@ function buildProfile(base) {
   return { haveLimbs, swingAxis, swingSign, legLen, leanAxis, leanSign, rest, facing }
 }
 
-// 腿长（髋关节原点到脚底的距离，m）
+// 髋到脚底
 function measureLeg(legL) {
   const box = new THREE.Box3().setFromObject(legL)
   const hip = new THREE.Vector3()
@@ -460,8 +434,7 @@ function measureLeg(legL) {
   return Math.max(0.4, hip.y - box.min.y)
 }
 
-// 判断模型正面的水平轴：用腿判定（脚朝前伸得更远，腿的包围盒相对髋不对称），
-// 可避开手里的镐 / 图纸把躯干包围盒撑歪；腿不明显时退回用躯干。
+// 用腿的包围盒判朝向，手里的镐和图纸会把躯干撑歪；腿看不出来才退回躯干
 function detectFacing(base, legL, body) {
   base.updateMatrixWorld(true)
 
@@ -485,8 +458,7 @@ function detectFacing(base, legL, body) {
   return { axis, sign }
 }
 
-// 自动标定四肢摆动轴：绕 X / Z 各试转一次，取让脚沿朝向轴移动更多的那个；
-// 符号取「脚朝前为正」。这样摆动轴放在 X 还是 Z 都不用写死。
+// X / Z 各试转一下，哪个让脚往前动得多用哪个轴，不写死
 function calibrateSwing(legL, facing) {
   legL.updateMatrixWorld(true)
   const rx = legL.rotation.x
@@ -512,14 +484,12 @@ function calibrateSwing(legL, facing) {
   return best
 }
 
-// 包围盒在某一轴上的中心坐标
 function boxCenterAxis(obj, axis) {
   const box = new THREE.Box3().setFromObject(obj)
   return (box.min[axis] + box.max[axis]) / 2
 }
 
-// 克隆工人身上每个材质并轻微上色：安全帽 / 反光背心按材质名上色，工具类保持原色，
-// 其余只做细微色相抖动，这样一队人不像盖章盖出来的。
+// 帽子背心按材质名上色，工具保持原色，其他轻微抖色相
 function tintWorker(obj, rand) {
   const helmet = HELMET_COLORS[(rand() * HELMET_COLORS.length) | 0]
   const vest = VEST_COLORS[(rand() * VEST_COLORS.length) | 0]

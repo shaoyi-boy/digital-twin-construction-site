@@ -1,13 +1,12 @@
 import * as THREE from 'three'
 
-// 点选拾取：单击时向上找到 SiteRoot 下那一整台，用线框盒高亮并弹信息卡
-// 按下到抬起几乎没移动才算点选，否则和 OrbitControls 左键拖拽冲突
+// 点选：按下到抬起几乎没动才算点，不然和 OrbitControls 左键拖拽打架
 
-const CLICK_MOVE_LIMIT = 6 // 像素，超过算拖拽
-const CLICK_TIME_LIMIT = 600 // 毫秒
+const CLICK_MOVE_LIMIT = 6 // px，超过算拖拽
+const CLICK_TIME_LIMIT = 600 // ms
 
 export class Selector {
-  // root 是 SiteRoot；isEnabled 返回 false 时忽略点选（漫游模式靠它屏蔽）
+  // root 传 SiteRoot，isEnabled 返回 false 就不响应点选，漫游模式靠它屏蔽
   constructor(viewer, { root, onPick, isEnabled } = {}) {
     this.viewer = viewer
     this.root = root
@@ -34,7 +33,7 @@ export class Selector {
     el.addEventListener('pointerup', this._onUp)
   }
 
-  // 会动的对象（挖掘机）包围盒要跟着刷新
+  // 挖掘机这种会动的，包围盒每帧得重新算
   update() {
     if (this.selected && this.selected.userData?.interactive) {
       this.helper.setFromObject(this.selected)
@@ -74,7 +73,6 @@ export class Selector {
     this.onPick?.(hit)
   }
 
-  // 射线拾取，返回 SiteRoot 下的整台模型对象
   pick(clientX, clientY) {
     const rect = this.viewer.renderer.domElement.getBoundingClientRect()
     this.pointer.set(
@@ -91,7 +89,6 @@ export class Selector {
     return null
   }
 
-  // 沿父级向上找到挂在 SiteRoot 下的那一层
   ownerOf(node) {
     let cur = node
     while (cur && cur.parent && cur.parent !== this.root) cur = cur.parent

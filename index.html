@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>基于数字孪生的建筑工地三维可视化管控系统</title>
+    <title>基于数字孪生的建筑工地三维可视化管控漫游系统</title>
     <link rel="stylesheet" href="./src/style.css" />
-    <!-- 用 Live Server 打开时靠 importmap 解析裸模块名 -->
+    <!-- 不起构建，靠 importmap 认 three 这种裸模块名 -->
     <script type="importmap">
       {
         "imports": {
@@ -19,45 +19,53 @@
     <div id="app">
       <canvas id="viewport"></canvas>
 
-      <!-- 漫游准星 -->
       <div id="crosshair" class="crosshair" hidden></div>
 
-      <!-- 顶部标题条 -->
       <header class="hud hud-top">
         <div class="brand">
-          <span class="brand-dot"></span>
-          <h1>建筑工地数字孪生可视化平台</h1>
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div class="brand-text">
+            <h1>工地数字孪生管控漫游系统</h1>
+            <p id="hud-status">正在初始化…</p>
+          </div>
+          <span class="brand-chip">实时</span>
         </div>
-        <p id="hud-status">正在初始化…</p>
       </header>
 
-      <!-- 风险告警条（有风险时出现） -->
       <div id="risk-banner" class="risk-banner" hidden></div>
 
-      <!-- 右侧控制面板：自上而下分区，标题可折叠 -->
+      <!-- 右侧控制台 -->
       <aside class="hud hud-panel" id="side-panel">
-        <!-- 一键恢复默认 -->
-        <div class="panel-actions">
+        <div class="panel-head">
+          <div class="panel-head-text">
+            <p class="panel-kicker">现场管控</p>
+            <h2 class="panel-title">控制台</h2>
+          </div>
           <button type="button" id="btn-reset" class="reset-btn">恢复默认</button>
         </div>
 
-        <!-- 时间环境 -->
         <section class="panel-section">
           <button type="button" class="section-head" data-section="time" aria-expanded="true">
-            <span class="section-head-label">时间环境</span>
-            <i class="chev" aria-hidden="true">▾</i>
+            <span class="section-index">01</span>
+            <span class="section-head-label">场景环境</span>
+            <i class="chev" aria-hidden="true"></i>
           </button>
           <div class="section-body">
-            <div class="btn-grid" id="time-buttons"></div>
-            <p class="time-status" id="time-status">—</p>
+            <div class="btn-grid seg-4" id="time-buttons"></div>
+            <p class="status-line" id="time-status">—</p>
+            <button type="button" class="ctrl-toggle" id="btn-vehicle-lights" aria-pressed="false">
+              <span class="toggle-dot" aria-hidden="true"></span>
+              <span class="toggle-name">车辆灯光</span>
+              <span class="btn-state">关</span>
+            </button>
           </div>
         </section>
 
-        <!-- 视角切换 -->
         <section class="panel-section">
           <button type="button" class="section-head" data-section="views" aria-expanded="true">
-            <span class="section-head-label">视角切换</span>
-            <i class="chev" aria-hidden="true">▾</i>
+            <span class="section-index">02</span>
+            <span class="section-head-label">视角</span>
+            <i class="chev" aria-hidden="true"></i>
           </button>
           <div class="section-body">
             <div class="btn-grid" id="view-buttons"></div>
@@ -68,171 +76,215 @@
           </div>
         </section>
 
-        <!-- 塔吊 -->
         <section class="panel-section" id="crane-panel">
           <button type="button" class="section-head" data-section="crane" aria-expanded="true">
+            <span class="section-index">03</span>
             <span class="section-head-label">塔吊</span>
-            <i class="chev" aria-hidden="true">▾</i>
+            <i class="chev" aria-hidden="true"></i>
           </button>
           <div class="section-body">
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="crane-slew" aria-pressed="false">塔吊回转：停</button>
+            <div class="subcard">
+              <div class="subcard-head">
+                <span class="subcard-title">回转</span>
+                <button type="button" class="ctrl-toggle compact" id="crane-slew" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">停</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="crane-speed-slew" min="0.2" max="3" step="0.1" value="1" aria-label="回转速度倍率" />
+                <span class="field-value" id="crane-speed-slew-value">1.0×</span>
+              </div>
             </div>
-            <div class="crane-row">
-              <span class="crane-label">回转速度</span>
-              <input type="range" class="crane-range" id="crane-speed-slew" min="0.2" max="3" step="0.1" value="1" aria-label="回转速度倍率" />
-              <span class="crane-value" id="crane-speed-slew-value">1.0×</span>
+
+            <div class="subcard">
+              <div class="subcard-head">
+                <span class="subcard-title">小车变幅</span>
+                <button type="button" class="ctrl-toggle compact" id="crane-trolley-auto" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">手动</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">幅度</span>
+                <input type="range" id="crane-trolley" min="2.5" max="41.9" step="0.1" value="21.6" aria-label="小车变幅（幅度 m）" />
+                <span class="field-value" id="crane-trolley-value">21.6 m</span>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="crane-speed-trolley" min="0.2" max="3" step="0.1" value="1" aria-label="变幅速度倍率" />
+                <span class="field-value" id="crane-speed-trolley-value">1.0×</span>
+              </div>
             </div>
-            <div class="crane-row">
-              <span class="crane-label">小车变幅</span>
-              <input type="range" class="crane-range" id="crane-trolley" min="2.5" max="41.9" step="0.1" value="21.6" aria-label="小车变幅（幅度 m）" />
-              <span class="crane-value" id="crane-trolley-value">21.6 m</span>
+
+            <div class="subcard">
+              <div class="subcard-head">
+                <span class="subcard-title">吊钩升降</span>
+                <button type="button" class="ctrl-toggle compact" id="crane-auto" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">手动</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">绳长</span>
+                <input type="range" id="crane-hoist" min="3" max="28" step="0.1" value="3" aria-label="吊钩升降（绳长 m）" />
+                <span class="field-value" id="crane-hoist-value">3.0 m</span>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="crane-speed-hoist" min="0.2" max="3" step="0.1" value="1" aria-label="升降速度倍率" />
+                <span class="field-value" id="crane-speed-hoist-value">1.0×</span>
+              </div>
             </div>
-            <div class="crane-row">
-              <span class="crane-label">变幅速度</span>
-              <input type="range" class="crane-range" id="crane-speed-trolley" min="0.2" max="3" step="0.1" value="1" aria-label="变幅速度倍率" />
-              <span class="crane-value" id="crane-speed-trolley-value">1.0×</span>
-            </div>
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="crane-trolley-auto" aria-pressed="false">小车变幅：自动</button>
-            </div>
-            <div class="crane-row">
-              <span class="crane-label">吊钩升降</span>
-              <input type="range" class="crane-range" id="crane-hoist" min="3" max="28" step="0.1" value="3" aria-label="吊钩升降（绳长 m）" />
-              <span class="crane-value" id="crane-hoist-value">3.0 m</span>
-            </div>
-            <div class="crane-row">
-              <span class="crane-label">升降速度</span>
-              <input type="range" class="crane-range" id="crane-speed-hoist" min="0.2" max="3" step="0.1" value="1" aria-label="升降速度倍率" />
-              <span class="crane-value" id="crane-speed-hoist-value">1.0×</span>
-            </div>
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="crane-auto" aria-pressed="false">吊钩升降：自动</button>
-            </div>
-            <p class="crane-status" id="crane-status">—</p>
+
+            <p class="status-line" id="crane-status">—</p>
           </div>
         </section>
 
-        <!-- 设备动画 -->
         <section class="panel-section" id="anim-panel">
           <button type="button" class="section-head" data-section="machines" aria-expanded="true">
-            <span class="section-head-label">设备动画</span>
-            <i class="chev" aria-hidden="true">▾</i>
+            <span class="section-index">04</span>
+            <span class="section-head-label">工程机械</span>
+            <i class="chev" aria-hidden="true"></i>
           </button>
           <div class="section-body">
             <div class="anim-list" id="anim-buttons"></div>
+
+            <div class="door-item" id="truck-panel">
+              <div class="door-head">
+                <span class="door-name">2 号翻斗车往返</span>
+                <button type="button" class="ctrl-toggle compact" id="truck-toggle" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">已暂停</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="truck-speed" min="0.2" max="3" step="0.1" value="1" aria-label="翻斗车行驶速度倍率" />
+                <span class="field-value" id="truck-speed-value">1.0×</span>
+              </div>
+              <p class="status-line" id="truck-status">—</p>
+            </div>
           </div>
         </section>
 
-        <!-- 大门 -->
-        <section class="panel-section" id="gate-panel">
-          <button type="button" class="section-head" data-section="gate" aria-expanded="true">
-            <span class="section-head-label">大门</span>
-            <i class="chev" aria-hidden="true">▾</i>
-          </button>
-          <div class="section-body">
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="gate-toggle" aria-pressed="false">大门：关闭</button>
-            </div>
-            <div class="crane-row">
-              <span class="crane-label">开合速度</span>
-              <input type="range" class="crane-range" id="gate-speed" min="0.2" max="3" step="0.1" value="1" aria-label="大门开合速度倍率" />
-              <span class="crane-value" id="gate-speed-value">1.0×</span>
-            </div>
-            <p class="crane-status" id="gate-status">—</p>
-          </div>
-        </section>
-
-        <!-- 4 号楼大门 -->
-        <section class="panel-section" id="bdoor-panel">
-          <button type="button" class="section-head" data-section="bdoor" aria-expanded="true">
-            <span class="section-head-label">4 号楼大门</span>
-            <i class="chev" aria-hidden="true">▾</i>
-          </button>
-          <div class="section-body">
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="bdoor-toggle" aria-pressed="false">大门：关闭</button>
-            </div>
-            <div class="crane-row">
-              <span class="crane-label">开合速度</span>
-              <input type="range" class="crane-range" id="bdoor-speed" min="0.2" max="3" step="0.1" value="1" aria-label="4 号楼大门开合速度倍率" />
-              <span class="crane-value" id="bdoor-speed-value">1.0×</span>
-            </div>
-            <p class="crane-status" id="bdoor-status">—</p>
-          </div>
-        </section>
-
-        <!-- 人行通道闸机 -->
-        <section class="panel-section" id="ped-panel">
-          <button type="button" class="section-head" data-section="ped" aria-expanded="true">
-            <span class="section-head-label">人行通道闸机</span>
-            <i class="chev" aria-hidden="true">▾</i>
-          </button>
-          <div class="section-body">
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="ped-toggle" aria-pressed="false">闸机：关闭</button>
-            </div>
-            <div class="crane-row">
-              <span class="crane-label">开合速度</span>
-              <input type="range" class="crane-range" id="ped-speed" min="0.2" max="3" step="0.1" value="1" aria-label="人行通道闸机开合速度倍率" />
-              <span class="crane-value" id="ped-speed-value">1.0×</span>
-            </div>
-            <p class="crane-status" id="ped-status">—</p>
-          </div>
-        </section>
-
-        <!-- 车辆灯光 -->
         <section class="panel-section">
-          <button type="button" class="section-head" data-section="vehicle" aria-expanded="true">
-            <span class="section-head-label">车辆灯光</span>
-            <i class="chev" aria-hidden="true">▾</i>
+          <button type="button" class="section-head" data-section="gate" aria-expanded="true">
+            <span class="section-index">05</span>
+            <span class="section-head-label">出入口</span>
+            <i class="chev" aria-hidden="true"></i>
           </button>
           <div class="section-body">
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn" id="btn-vehicle-lights" aria-pressed="false">车辆灯光：关</button>
+            <div class="door-item" id="gate-panel">
+              <div class="door-head">
+                <span class="door-name">工地大门</span>
+                <button type="button" class="ctrl-toggle compact" id="gate-toggle" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">关闭</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="gate-speed" min="0.2" max="3" step="0.1" value="1" aria-label="大门开合速度倍率" />
+                <span class="field-value" id="gate-speed-value">1.0×</span>
+              </div>
+              <p class="status-line" id="gate-status">—</p>
+            </div>
+
+            <div class="door-item" id="bdoor-panel">
+              <div class="door-head">
+                <span class="door-name">4 号楼大门</span>
+                <button type="button" class="ctrl-toggle compact" id="bdoor-toggle" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">关闭</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="bdoor-speed" min="0.2" max="3" step="0.1" value="1" aria-label="4 号楼大门开合速度倍率" />
+                <span class="field-value" id="bdoor-speed-value">1.0×</span>
+              </div>
+              <p class="status-line" id="bdoor-status">—</p>
+            </div>
+
+            <div class="door-item" id="ped-panel">
+              <div class="door-head">
+                <span class="door-name">人行通道闸机</span>
+                <button type="button" class="ctrl-toggle compact" id="ped-toggle" aria-pressed="false">
+                  <span class="toggle-dot" aria-hidden="true"></span>
+                  <span class="btn-state">关闭</span>
+                </button>
+              </div>
+              <div class="slider-row">
+                <span class="field-label">速度</span>
+                <input type="range" id="ped-speed" min="0.2" max="3" step="0.1" value="1" aria-label="人行通道闸机开合速度倍率" />
+                <span class="field-value" id="ped-speed-value">1.0×</span>
+              </div>
+              <p class="status-line" id="ped-status">—</p>
             </div>
           </div>
         </section>
 
-        <!-- 人员 -->
         <section class="panel-section" id="people-panel">
           <button type="button" class="section-head" data-section="people" aria-expanded="true">
+            <span class="section-index">06</span>
             <span class="section-head-label">人员</span>
-            <span class="section-head-meta"><em id="people-total">0</em><i class="chev" aria-hidden="true">▾</i></span>
+            <span class="section-head-meta"><em id="people-total">0</em><i class="chev" aria-hidden="true"></i></span>
           </button>
           <div class="section-body">
-            <div class="btn-grid single">
-              <button type="button" class="tool-btn is-active" id="people-visible" aria-pressed="true">人员显示：显示</button>
+            <button type="button" class="ctrl-toggle is-active" id="people-visible" aria-pressed="true">
+              <span class="toggle-dot" aria-hidden="true"></span>
+              <span class="toggle-name">人员显示</span>
+              <span class="btn-state">显示</span>
+            </button>
+
+            <div class="stat-grid" id="people-summary">
+              <div class="stat">
+                <span>在场</span>
+                <em id="people-onsite">0</em>
+              </div>
+              <div class="stat">
+                <span>疏散中</span>
+                <em id="people-evac">0</em>
+              </div>
+              <div class="stat">
+                <span>安全区</span>
+                <em id="people-safe">0</em>
+              </div>
             </div>
-            <p class="people-summary" id="people-summary">—</p>
-            <p class="people-meta" id="people-models">—</p>
-            <p class="people-meta">气温　<em id="people-temp">—</em></p>
-            <p class="people-risk" id="people-risk">—</p>
+
+            <div class="meta-block">
+              <p class="crew" id="people-models">—</p>
+              <p class="meta-line"><span>气温</span><em id="people-temp">—</em></p>
+              <p class="meta-line dim" id="people-risk">—</p>
+            </div>
+
             <ul class="people-zones" id="people-zones"></ul>
-            <p class="people-note" id="people-note">隐藏仅影响显示，人数仍按实际状态统计</p>
+            <p class="note" id="people-note">隐藏仅影响显示，人数仍按实际状态统计</p>
           </div>
         </section>
 
-        <!-- 风险模拟 + 处置措施 -->
         <section class="panel-section">
           <button type="button" class="section-head" data-section="risks" aria-expanded="true">
-            <span class="section-head-label">风险模拟</span>
-            <i class="chev" aria-hidden="true">▾</i>
+            <span class="section-index">07</span>
+            <span class="section-head-label">风险处置</span>
+            <i class="chev" aria-hidden="true"></i>
           </button>
           <div class="section-body">
-            <div class="btn-grid" id="risk-buttons"></div>
-            <p class="risk-status" id="risk-status">当前无风险，工地运行正常</p>
-            <p class="risk-measures-title">处置措施</p>
+            <div class="btn-grid seg-3" id="risk-buttons"></div>
+            <p class="status-line" id="risk-status">当前无风险，工地运行正常</p>
+            <p class="group-label">处置措施</p>
             <div class="btn-grid" id="risk-measures"></div>
             <button type="button" id="risk-clear" class="clear-btn">全部解除</button>
           </div>
         </section>
 
-        <!-- 场景对象（默认折叠） -->
         <section class="panel-section">
           <button type="button" class="section-head is-collapsed" data-section="objects" aria-expanded="false">
+            <span class="section-index">08</span>
             <span class="section-head-label">场景对象</span>
-            <span class="section-head-meta"><em id="object-count">0</em><i class="chev" aria-hidden="true">▾</i></span>
+            <span class="section-head-meta"><em id="object-count">0</em><i class="chev" aria-hidden="true"></i></span>
           </button>
           <div class="section-body is-collapsed" id="object-block">
             <ul id="object-list" class="object-list"></ul>
@@ -240,9 +292,10 @@
         </section>
       </aside>
 
-      <!-- 点选对象信息卡（左下） -->
+      <!-- 点模型弹出来的信息卡 -->
       <aside class="hud hud-info" id="info-card" hidden>
-        <button type="button" id="info-close" class="info-close" aria-label="关闭">×</button>
+        <button type="button" id="info-close" class="info-close" aria-label="关闭"></button>
+        <p class="info-kicker">对象信息</p>
         <div class="info-head">
           <h2 id="info-title">—</h2>
           <span id="info-type" class="info-type">—</span>
@@ -250,22 +303,22 @@
         <div id="info-body" class="info-body"></div>
       </aside>
 
-      <!-- 底部操作提示 -->
       <div class="hud hud-hint">
         <p id="hint-text">左键拖拽 旋转　滚轮 缩放　右键拖拽 平移</p>
       </div>
 
-      <!-- 漫游暂停遮罩：Esc 打断指针锁定后出现 -->
+      <!-- 漫游被 Esc 打断后盖这一层，点一下继续 -->
       <div id="roam-overlay" class="roam-overlay" hidden>
         <div class="roam-overlay-box">
-          <p class="roam-overlay-title">漫游已暂停</p>
-          <p class="roam-overlay-sub">点击画面继续漫游　·　点右上角「俯瞰」退出</p>
+          <p class="roam-overlay-kicker">漫游模式</p>
+          <p class="roam-overlay-title">已暂停</p>
+          <p class="roam-overlay-sub">点击画面继续漫游，点右侧「俯瞰」退出</p>
         </div>
       </div>
 
-      <!-- 加载遮罩 -->
       <div id="loading">
         <div class="loading-box">
+          <p class="loading-kicker">工地数字孪生管控漫游系统</p>
           <p class="loading-title">正在加载工地模型</p>
           <div class="loading-bar"><span id="loading-fill"></span></div>
           <p class="loading-text" id="loading-text">0%</p>

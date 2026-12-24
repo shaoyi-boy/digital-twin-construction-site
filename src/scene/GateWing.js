@@ -1,10 +1,9 @@
 import * as THREE from 'three'
 
-// 人行通道翼闸：两片透明挡板绕各自机箱铰链水平开合。
-// 关闭时挡板横在通道中间，打开时转到与通道平行，人可通行。
+// 人行通道翼闸，两片挡板绕机箱上的铰链水平转；关着横在通道中间，打开跟通道平行
 
-const OPEN_DEG = 90 // 打开角度
-const DURATION = 1.2 // 0→1 的基准时长，秒
+const OPEN_DEG = 90 // 转 90° 正好跟通道平行
+const DURATION = 1.2 // 0 到 1 走完 1.2 秒
 const SPEED_MIN = 0.2
 const SPEED_MAX = 3.0
 
@@ -74,7 +73,7 @@ export class GateWing {
     this.applyPose()
   }
 
-  // 两片挡板都向通道内侧（-Z）转开，与通行方向平行
+  // 都往通道内侧 -Z 转，转完跟人走的方向平行
   applyPose() {
     const rad = THREE.MathUtils.degToRad(OPEN_DEG * smooth(this.k))
     this.wingL.rotation.y = rad

@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 
-// 4 号楼首层双扇平开门，绕门框两侧铰链向楼内开启。
-// 门扇节点由 SiteBuilder 在放置楼栋时程序化挂上，命名固定，便于这里接管。
+// 4 号楼首层双扇平开门，绕门框两侧铰链往楼里开
+// 门扇是 SiteBuilder 摆楼栋时挂上去的，节点名写死，这里按名字找
 
-const OPEN_DEG = 85 // 开门角度，留一点余量避免贴死墙面
-const DURATION = 1.8 // 0→1 的基准时长，秒
+const OPEN_DEG = 85 // 留点余量，别贴死墙面
+const DURATION = 1.8 // 0 到 1 走完 1.8 秒
 const SPEED_MIN = 0.2
 const SPEED_MAX = 3.0
 
@@ -74,7 +74,7 @@ export class BuildingDoor {
     this.applyPose()
   }
 
-  // 楼栋局部 Z -18~0，南立面在 Z=0，室内是 -Z；两扇都朝楼内摆
+  // 楼栋局部 Z -18~0，南立面 Z=0，室内在 -Z，所以两扇都往 -Z 摆
   applyPose() {
     const rad = THREE.MathUtils.degToRad(OPEN_DEG * smooth(this.k))
     this.leafL.rotation.y = rad

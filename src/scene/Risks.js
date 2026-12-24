@@ -1,15 +1,14 @@
 import * as THREE from 'three'
 import { ZONES, zoneByKey } from './zones.js'
 
-// 风险模拟（失火 / 断电 / 机械故障）与处置措施，动效由主循环 update(dt) 驱动。
-// 风险可同时开，关掉时把现场还原到开启前，不留残留网格或材质。
+// 风险可以同时开，关的时候把加的网格和材质都收回去
 
-// 路灯标识，要和 SiteBuilder 生成的对象一致
+// 得跟 SiteBuilder 里生成的路灯对得上
 const LAMP_SOURCE = 'lamp_post.glb'
 const LAMP_LABEL = '路灯'
 const LAMP_MATERIAL = 'lamp_white'
 
-// 要停机的机械（Machines 里的 label）和它所在分区
+// 停机的机械，label 要和 Machines 里一致
 const MACHINE_LABEL = '挖掘机 1 号（作业）'
 const MACHINE_ZONE = 'material'
 
@@ -29,17 +28,14 @@ const MEASURE_DEFS = [
 
 // 蔓延顺序：仓库(起火点)→材料堆场→塔吊区→主体结构
 const FIRE_CHAIN = ['warehouse', 'material', 'crane', 'structure']
-// 相邻分区引燃间隔，秒（没受处置影响时）
 const FIRE_INTERVAL = 6
-// 火势从起燃到满强度的时间，秒
 const FIRE_RAMP = 4
-// 火势衰减速率，每秒
 const FIRE_DECAY = 0.075
-// 水枪启动后多久明火停止蔓延，秒
+// 水枪开多久后停止蔓延
 const SPRAY_STOP_AFTER = 3
-// 四排路灯逐排熄灭，每排间隔，秒
+// 四排灯挨个灭
 const REGION_INTERVAL = 1.0
-// 单个火场分区升温上限 °C，乘火势强度得升幅
+// 一个分区满强度时的升温上限
 const FIRE_HEAT_PER_ZONE = 45
 
 const LAMP_REGION_ORDER = ['east', 'south', 'west', 'north']
@@ -52,39 +48,29 @@ export class Risks {
 
     this.time = 0
     this.activeMap = { fire: false, power: false, machine: false }
-    // key -> { update, dispose, meshCount }
     this.effects = new Map()
-    // 面板状态文案
     this.notes = { fire: '', power: '', machine: '' }
-    // 每种风险新增的网格数，调试用
     this.stats = { fire: 0, power: 0, machine: 0 }
 
-    // 处置措施状态
     this.measureMap = new Map(MEASURE_DEFS.map((d) => [d.key, { ...d, active: false }]))
 
-    // 失火运行时数据
     this._fire = null
-    // key -> 起火分区的可视化记录
     this._fireVisuals = new Map()
-    // 蔓延记录，at 是点燃时刻，秒
+    // at 是点燃时刻
     this.spreadLog = []
-    // 当前火场分区快照
     this.fireZones = []
     this._fireHeatTotal = 0
 
-    // 断电，风险和处置共用
+    // 断电和切断电源共用这一份
     this._powerFx = null
 
-    // 机械故障
     this._machineFx = null
 
-    // 自动展开处置措施的计时与已展开集合
     this._fireElapsed = 0
     this._autoApplied = new Set()
     this.fireExtinguished = false
   }
 
-  // 面板：风险清单
   get list() {
     return RISK_DEFS.map((d) => ({
       key: d.key,
@@ -93,7 +79,6 @@ export class Risks {
     }))
   }
 
-  // 面板：处置措施清单
   get measures() {
     return MEASURE_DEFS.map((d) => ({ key: d.key, label: d.label, active: this.measureMap.get(d.key).active }))
   }
@@ -102,7 +87,6 @@ export class Risks {
     return RISK_DEFS.some((d) => this.activeMap[d.key])
   }
 
-  // 面板状态行：当前激活的风险和处置说明
   get statusText() {
     const parts = RISK_DEFS.filter((d) => this.activeMap[d.key])
       .map((d) => this.notes[d.key])
@@ -114,7 +98,6 @@ export class Risks {
     return seg.length ? seg.join('　|　') : '当前无风险，工地运行正常'
   }
 
-  // 当前受影响的分区 key 列表（火场 / 全场断电 / 故障机械分区）
   get hazardZones() {
     const set = new Set()
     if (this.activeMap.fire) {
@@ -125,25 +108,22 @@ export class Risks {
     return [...set]
   }
 
-  // 火场热浪总强度 0~1，供曝光 / 雾色叠加
+  // 0~1，Environment 拿去做曝光和雾色
   get fireHeat() {
     return Math.min(1, this._fireHeatTotal * 0.4)
   }
 
-  // 各分区因火升高的温度 °C：{ zoneKey: 升幅 }
+  // { zoneKey: 升温 }
   get zoneHeat() {
     const m = {}
     for (const z of this.fireZones) m[z.key] = z.intensity * FIRE_HEAT_PER_ZONE
     return m
   }
 
-  // 火势蔓延明细
   get spread() {
     return this.spreadLog.map((s) => ({ ...s }))
   }
 
-  // 风险开关
-  // 切换某个风险，返回切换后的状态
   toggle(kind) {
     if (!(kind in this.activeMap)) return false
     if (this.activeMap[kind]) this._deactivate(kind)
@@ -151,7 +131,7 @@ export class Risks {
     return this.activeMap[kind]
   }
 
-  // 全部解除：风险 + 处置措施一起复位，现场还原
+  // 风险和处置一起清
   clear() {
     for (const { key } of RISK_DEFS) {
       if (this.activeMap[key]) this._deactivate(key)
@@ -166,8 +146,6 @@ export class Risks {
     this._reconcilePower()
   }
 
-  // 处置措施
-  // 切换某个处置措施，返回切换后的状态
   toggleMeasure(key) {
     const m = this.measureMap.get(key)
     if (!m) return false
@@ -188,7 +166,6 @@ export class Risks {
     if (key === 'cordon') this._clearZoneAttachments('cordon')
   }
 
-  // 清掉火场分区上挂载的某类处置附件
   _clearZoneAttachments(kind) {
     for (const v of this._fireVisuals.values()) {
       const a = v[kind]
@@ -200,22 +177,20 @@ export class Risks {
     }
   }
 
-  // 主循环
   update(dt) {
     this.time += dt
     for (const fx of this.effects.values()) fx.update?.(dt)
 
     if (this.activeMap.fire) this._updateFire(dt)
 
-    // 断电和「切断电源」共用一套停电效果，每帧对账
+    // 每帧对账，断电和切断电源共用一套效果
     this._reconcilePower()
   }
 
-  // 开启 / 关闭
   _activate(kind) {
     if (this.activeMap[kind]) return
     if (kind === 'power') {
-      // 断电效果由 _reconcilePower 建，这里只翻状态
+      // 效果交给 _reconcilePower 建
       this.activeMap.power = true
       this._reconcilePower()
       return
@@ -239,7 +214,7 @@ export class Risks {
       fx.dispose?.()
       this.effects.delete(kind)
     }
-    // 解除失火时撤销自动展开的处置，手动开启的保留
+    // 自动展开的处置撤掉，手动的留着
     if (kind === 'fire') this._standDownFireMeasures()
     this.activeMap[kind] = false
     this.stats[kind] = 0
@@ -259,7 +234,6 @@ export class Risks {
     this._reconcilePower()
   }
 
-  // 失火
   _createFire() {
     const self = this
     this._fireHeatTotal = 0
@@ -270,18 +244,17 @@ export class Risks {
     this._autoApplied.clear()
     this._fire = { nextIndex: 1, since: 0, stopped: false, sprayTime: 0, extinguished: false }
 
-    // 起火点：仓库内
     this._igniteZone(FIRE_CHAIN[0])
     this.notes.fire = `失火：${zoneByKey(FIRE_CHAIN[0])?.label || '仓库内'} 起火`
 
     return {
-      meshCount: 0, // 分区会动态增加，网格数按需统计
+      meshCount: 0, // 分区是动态加的
       update: (dt) => { this._autoFireMeasures(dt) },
       dispose: () => this._disposeFire(),
     }
   }
 
-  // 失火后自动展开处置的时刻，秒：7 / 11 / 15 / 19 / 23
+  // 自动展开处置：7 / 11 / 15 / 19 / 23 秒
   _autoFireMeasures(dt) {
     this._fireElapsed += dt
     const schedule = [
@@ -311,7 +284,7 @@ export class Risks {
     const sprayActive = this.measureMap.get('spray').active
     const planActive = this.measureMap.get('plan').active
     if (!f.extinguished) {
-      // 水枪一开就停蔓延；预案把速度压到 0.6×
+      // 水枪一开就停止蔓延，预案把速度压到 0.6 倍
       const factor = sprayActive ? 0 : planActive ? 0.6 : 1
       if (!f.stopped) {
         f.since += dt * factor
@@ -330,7 +303,6 @@ export class Risks {
       }
     }
 
-    // 逐分区推进火势并刷新视觉
     const extinguishing = f.stopped || sprayActive
     let total = 0
     for (const [key, v] of this._fireVisuals) {
@@ -356,18 +328,15 @@ export class Risks {
       f.extinguished = true
       this.notes.fire = '明火已扑灭，现场余烟与蒸汽待散'
     }
-    // 网格数按实际渲染的分区统计
     this.stats.fire = this._countFireMeshes()
   }
 
-  // 点燃分区：建火焰 / 烟雾 / 烟柱 / 警戒环 / 火光
   _igniteZone(key) {
     const zone = zoneByKey(key)
     if (!zone || this._fireVisuals.has(key)) return
     const v = buildZoneFire(zone, this.viewer.scene)
     this._fireVisuals.set(key, v)
     this.spreadLog.push({ key, label: zone.label, at: Number(this.time.toFixed(2)) })
-    // 蔓延时刷新状态文案
     if (this.spreadLog.length > 1) {
       const chain = this.spreadLog.map((s) => s.label).join(' → ')
       this.notes.fire = `失火蔓延：${chain}（第 ${this.spreadLog.length} 个分区）`
@@ -383,7 +352,6 @@ export class Risks {
     return n
   }
 
-  // 每帧按处置状态挂好水枪和警戒锥
   _updateZoneAttachments(key, v) {
     const sprayOn = this.measureMap.get('spray').active
     const cordonOn = this.measureMap.get('cordon').active
@@ -418,13 +386,11 @@ export class Risks {
     this.notes.fire = ''
   }
 
-  // 断电
-  // 断电风险和切断电源任一开启就需要停电效果
+  // 风险或处置任一开都要停电
   _wantPower() {
     return this.activeMap.power || this.measureMap.get('powercut').active
   }
 
-  // 按需创建 / 销毁停电效果（幂等）
   _reconcilePower() {
     const want = this._wantPower()
     if (want && !this._powerFx) {
@@ -443,7 +409,7 @@ export class Risks {
   }
 
   _createBlackout() {
-    // 1. 收集路灯，按方位归入四排
+    // 路灯按方位分四排
     const regions = { east: [], south: [], west: [], north: [] }
     this.root?.traverse((o) => {
       if (o.name === LAMP_LABEL && o.userData?.source === LAMP_SOURCE) {
@@ -452,7 +418,7 @@ export class Risks {
     })
     const lampCount = LAMP_REGION_ORDER.reduce((n, r) => n + regions[r].length, 0)
 
-    // 2. 灯头材质换克隆体，初始仍亮，运行时按排熄灭
+    // 材质必须克隆，不然改的是所有车共用的那份
     const restoreMeshes = []
     const cloned = []
     const clonedByRegion = { east: [], south: [], west: [], north: [] }
@@ -480,7 +446,7 @@ export class Risks {
       }
     }
 
-    // 3. 记录环境照明原值，停电时压低
+    // 记下环境光原值，后面按进度压
     const lightRestore = []
     this.viewer.scene.traverse((o) => {
       if (o.isHemisphereLight || o.isAmbientLight) {
@@ -488,7 +454,7 @@ export class Risks {
       }
     })
 
-    // 4. 应急灯：几个关键点位各一盏冷白灯
+    // 应急灯，几个点位各一盏
     const emgGroup = new THREE.Group()
     emgGroup.name = 'EmergencyLights'
     this.viewer.scene.add(emgGroup)
@@ -501,7 +467,7 @@ export class Risks {
       emgLights.push(l)
     }
 
-    let progress = 0 // 0~1，四排依次熄灭
+    let progress = 0 // 0~1，四排依次灭
     const self = this
 
     return {
@@ -509,7 +475,6 @@ export class Risks {
       lampCount,
       update: (dt) => {
         progress = Math.min(1, progress + dt / (REGION_INTERVAL * LAMP_REGION_ORDER.length))
-        // 各排在各自时间片内熄灭
         LAMP_REGION_ORDER.forEach((region, i) => {
           const phase = Math.min(1, Math.max(0, progress * LAMP_REGION_ORDER.length - i))
           for (const c of clonedByRegion[region]) {
@@ -517,9 +482,8 @@ export class Risks {
             c.emissiveIntensity = 1 - phase
           }
         })
-        // 环境照明随进度降到 45%
+        // 环境光压到 45%
         for (const l of lightRestore) l.light.intensity = l.intensity * (1 - 0.55 * progress)
-        // 全灭后应急灯亮起，带轻微闪烁
         const em = Math.max(0, (progress - 0.75) / 0.25)
         const flick = 0.85 + 0.15 * Math.sin(self.time * 7)
         for (const l of emgLights) l.intensity = em * 22 * flick
@@ -533,7 +497,6 @@ export class Risks {
     }
   }
 
-  // 机械故障
   _createMachine() {
     const rig = this.machines?.rigs?.find((r) => r.label === MACHINE_LABEL)
     if (!rig) {
@@ -552,7 +515,6 @@ export class Risks {
     const disposables = []
     let meshCount = 0
 
-    // 机顶红色闪烁信标
     const beaconGroup = new THREE.Group()
     const topWorld = new THREE.Vector3(center.x, box.max.y + 0.9, center.z)
     beaconGroup.position.copy(rootObj.worldToLocal(topWorld.clone()))
@@ -567,7 +529,6 @@ export class Risks {
     const beaconLight = new THREE.PointLight(0xff2b1f, 0, 16, 2)
     beaconGroup.add(beaconLight)
 
-    // 发动机处灰白蒸汽
     const steamGroup = new THREE.Group()
     const engineWorld = new THREE.Vector3(center.x, box.min.y + 1.5, center.z)
     steamGroup.position.copy(rootObj.worldToLocal(engineWorld.clone()))
@@ -592,7 +553,7 @@ export class Risks {
       })
     }
 
-    // 机旁「检修中」牌 + 警戒锥，直接用世界坐标摆放
+    // 牌子锥桶直接按世界坐标摆
     const marker = new THREE.Group()
     marker.name = 'MachineFaultMarker'
     this.viewer.scene.add(marker)
@@ -649,9 +610,7 @@ export class Risks {
   }
 }
 
-// 火场分区可视化
-
-// 分区外接矩形，用来定火焰 / 警戒环 / 水枪的范围
+// 分区外接矩形，定火焰环和水枪的范围
 function zoneExtent(zone) {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
   for (const [cx, cz, hx, hz] of zone.rects) {
@@ -666,7 +625,6 @@ function zoneExtent(zone) {
   }
 }
 
-// 建一个起火分区的全部可视化对象
 function buildZoneFire(zone, scene) {
   const ext = zoneExtent(zone)
   const radius = Math.min(9, Math.max(2.6, Math.min(ext.hx, ext.hz) * 0.6))
@@ -679,7 +637,6 @@ function buildZoneFire(zone, scene) {
   const disposables = []
   const rand = mulberry32(hashKey(zone.key))
 
-  // 火焰：一圈自发光锥体
   const flameGeo = new THREE.ConeGeometry(0.5, 1.5, 6, 1, true)
   disposables.push(flameGeo)
   const flameColors = [0xffd24d, 0xff9b1e, 0xff3b1f, 0xfff0a6]
@@ -705,7 +662,6 @@ function buildZoneFire(zone, scene) {
     flames.push({ mesh, mat, phase: rand() * Math.PI * 2, speed: 5 + rand() * 4, base })
   }
 
-  // 烟雾
   const smokeGeo = new THREE.SphereGeometry(0.5, 8, 6)
   disposables.push(smokeGeo)
   const smokes = []
@@ -720,7 +676,6 @@ function buildZoneFire(zone, scene) {
     })
   }
 
-  // 烟柱
   const plumeGeo = new THREE.ConeGeometry(0.9, 10, 8, 1, true)
   const plumeMat = new THREE.MeshBasicMaterial({
     color: 0x30303a, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide,
@@ -730,7 +685,6 @@ function buildZoneFire(zone, scene) {
   plume.position.set(0, 6.2, 0)
   group.add(plume)
 
-  // 地面警戒环，半径随分区大小
   const ringGeo = new THREE.RingGeometry(radius * 0.75, radius * 1.35, 40)
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xff2b1f, transparent: true, opacity: 0.5, side: THREE.DoubleSide,
@@ -742,7 +696,6 @@ function buildZoneFire(zone, scene) {
   ring.position.y = 0.08
   group.add(ring)
 
-  // 闪烁火光
   const light = new THREE.PointLight(0xff5522, 0, 30, 2)
   light.position.set(0, 2.4, 0)
   group.add(light)
@@ -753,7 +706,7 @@ function buildZoneFire(zone, scene) {
   }
 }
 
-// 每帧推进分区火势视觉，intensity 是 0~1 的火势强度
+// intensity 0~1
 function animateZoneFire(v, t, dt, extinguishing) {
   const k = v.intensity
   for (const f of v.flames) {
@@ -771,7 +724,7 @@ function animateZoneFire(v, t, dt, extinguishing) {
     s.mesh.position.set(s.sx * p * 3, 1.2 + p * 6.5, s.sz * p * 3)
     const sc = 0.6 + p * 2.0
     s.mesh.scale.set(sc, sc, sc)
-    // 明火衰减后烟雾加浓（余烟），处置时白烟偏多
+    // 火弱了烟反而更浓，处置时白烟多一点
     s.mat.opacity = Math.sin(p * Math.PI) * (0.4 * (0.4 + 0.6 * k) + (extinguishing ? 0.12 : 0))
     s.mat.color.setRGB(0.35 + (1 - k) * 0.4, 0.35 + (1 - k) * 0.4, 0.36 + (1 - k) * 0.4)
   }
@@ -784,9 +737,6 @@ function animateZoneFire(v, t, dt, extinguishing) {
   v.ring.scale.setScalar(0.9 + 0.1 * k)
 }
 
-// 处置附件：水枪 / 警戒锥
-
-// 灭火：火场上空架几股水柱 + 落地点蒸汽
 function buildSpray(zone, group) {
   const ext = zoneExtent(zone)
   const radius = Math.min(9, Math.max(2.6, Math.min(ext.hx, ext.hz) * 0.6))
@@ -842,7 +792,6 @@ function animateSpray(spray, t) {
   }
 }
 
-// 警戒隔离：沿火场外圈摆一圈警戒锥
 function buildCordon(zone, group) {
   const ext = zoneExtent(zone)
   const radius = Math.min(9, Math.max(2.6, Math.min(ext.hx, ext.hz) * 0.6)) * 1.5
@@ -864,9 +813,7 @@ function buildCordon(zone, group) {
   return { group: g, disposables }
 }
 
-// 小工具
-
-// 「检修中」立牌：一根杆 + 一块画板（CanvasTexture）
+// CanvasTexture 画块牌子
 function buildSign(text, color) {
   const parts = []
   const group = new THREE.Group()
@@ -907,13 +854,12 @@ function buildSign(text, color) {
   return { group, parts, texture: tex }
 }
 
-// 路灯所在方位，断电按排熄灭用
+// 按坐标归到东南西北
 function lampRegion(p) {
   if (Math.abs(p.x) > Math.abs(p.z)) return p.x > 0 ? 'east' : 'west'
   return p.z > 0 ? 'south' : 'north'
 }
 
-// 字符串 → 稳定整数种子
 function hashKey(str) {
   let h = 2166136261
   for (let i = 0; i < str.length; i += 1) {
@@ -923,7 +869,6 @@ function hashKey(str) {
   return h >>> 0
 }
 
-// 固定种子的伪随机
 function mulberry32(seed) {
   let a = seed >>> 0
   return function rand() {

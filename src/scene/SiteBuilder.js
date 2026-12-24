@@ -10,16 +10,16 @@ import {
 import { buildFence } from './Fence.js'
 import { buildInfoScreen } from './InfoScreen.js'
 
-// 按 layout.js 的布置表把各 .glb 摆进场地，围挡和路灯沿走向自动铺
+// 照 layout.js 的表摆模型，围挡和路灯顺着走向铺
 export class SiteBuilder {
   constructor(viewer, assets) {
     this.viewer = viewer
     this.assets = assets
     this.objects = []
-    this.machines = [] // 带交互动画的机械
+    this.machines = [] // 能点开的机械
     this.lampKeys = new Set() // 四角灯位去重
 
-    // 模型统一挂在 SiteRoot 下，方便整体取包围盒、也方便建碰撞世界
+    // 都挂 SiteRoot 下面，取包围盒、建碰撞世界都靠它
     this.root = new THREE.Group()
     this.root.name = 'SiteRoot'
     viewer.scene.add(this.root)
@@ -28,7 +28,7 @@ export class SiteBuilder {
   build() {
     for (const item of PLACEMENTS) this.place(item)
 
-    // 路灯会落进东北角宿舍，先记下生活区范围，布灯时跳过
+    // 东北角宿舍那块不放灯，先把生活区的包围盒记下来
     this.lampExclude = this.objects
       .filter((obj) => obj.userData.source === 'labor_camp.glb')
       .map((obj) => new THREE.Box3().setFromObject(obj))
@@ -43,16 +43,15 @@ export class SiteBuilder {
 
     for (const run of LAMP_RUNS) this.addLampRun(run)
 
-    // 西侧围挡内的智慧工地信息大屏
     const infoScreen = buildInfoScreen()
     this.root.add(infoScreen)
     this.objects.push(infoScreen)
 
-    // 大门招牌文字：GLB 里没有字体资源，运行时用 CanvasTexture 叠一层灯箱字
+    // GLB 里没字体，门楣的字用 CanvasTexture 现画一张贴上去
     const gate = this.objects.find((o) => o.userData.source === 'site_gate.glb')
     if (gate) addGateSignText(gate)
 
-    // 4 号楼首层入口：门框 + 双扇门，供 BuildingDoor 控制器驱动
+    // 4 号楼门框门扇，BuildingDoor 按节点名接管
     const building4 = this.objects.find((o) => o.userData.source === 'building_frame_plus.glb')
     if (building4) addBuilding4Entrance(building4)
 
@@ -66,22 +65,29 @@ export class SiteBuilder {
 
     obj.name = label
     obj.position.set(position[0], position[1], position[2])
-    // rotationX 侧倾、rotationZ 俯仰（搅拌车按地面坡度斜放）
+    // rotationX 是侧倾、rotationZ 是俯仰，模型底已经对齐 y=0
     obj.rotation.set(rotationX, rotationY, rotationZ)
-    // 土堆这类单位尺寸模型靠缩放定大小：x/z 底半径、y 堆高
+    // 土堆按单位尺寸建的，scale 的 x/z 是底半径、y 是堆高
     if (scale) obj.scale.set(scale[0], scale[1], scale[2])
     obj.userData.source = file
     obj.userData.label = label
     if (interactive) obj.userData.interactive = interactive
 
     applyShadowFlags(obj, castShadow)
+    // 场地模型是好几层近乎共面的地面薄片，得定死绘制先后，否则远处会闪
+    if (file === 'site_ground.glb') {
+      stripStrayLines(obj)
+      staggerGroundDepth(obj)
+    }
+    // 在建楼的外墙、窗框、玻璃好几块图元共用同一个外皮平面，也会互相打架
+    if (file.startsWith('building_frame')) staggerFacadeDepth(obj)
     this.root.add(obj)
     this.objects.push(obj)
     if (interactive) this.machines.push(obj)
     return obj
   }
 
-  // 沿走向等距布灯，灯臂朝场内
+  // 灯臂朝场里，沿走向等距排
   addLampRun({ from, to }) {
     const a = new THREE.Vector2(from[0], from[1])
     const b = new THREE.Vector2(to[0], to[1])
@@ -93,7 +99,7 @@ export class SiteBuilder {
     const count = Math.max(1, Math.round(length / LAMP_SPACING))
     const spacing = length / count
 
-    // 走向的法线，取指向场地中心的一侧
+    // 法线取指向场地中心的那侧
     let nx = -dir.y
     let nz = dir.x
     const mid = a.clone().addScaledVector(dir, length / 2)
@@ -101,19 +107,19 @@ export class SiteBuilder {
       nx = -nx
       nz = -nz
     }
-    // 局部 +X 对齐法线，反解绕 Y 角
+    // 局部 +X 对准法线，反解 Y 转角
     const rotY = Math.atan2(-nz, nx)
 
     for (let i = 0; i <= count; i += 1) {
       const px = a.x + dir.x * i * spacing
       const pz = a.y + dir.y * i * spacing
 
-      // 四角相邻两段共用点，只摆一盏
+      // 转角两段共点，只摆一根
       const key = `${Math.round(px * 100)}|${Math.round(pz * 100)}`
       if (this.lampKeys.has(key)) continue
       this.lampKeys.add(key)
 
-      // 落进生活区的灯位跳过，免得灯杆插进宿舍
+      // 落进生活区的跳过，别让灯杆插进宿舍
       if (this.lampExclude?.some((b) => (
         px > b.min.x && px < b.max.x && pz > b.min.z && pz < b.max.z
       ))) continue
@@ -133,7 +139,6 @@ export class SiteBuilder {
     }
   }
 
-  // 整个工地的包围盒，用来自动取景
   getBounds() {
     this.root.updateMatrixWorld(true)
     const box = new THREE.Box3()
@@ -150,15 +155,127 @@ function applyShadowFlags(obj, castShadow) {
   })
 }
 
-// 4 号楼首层入口门：门框嵌进南立面，双扇门向楼内开
-// 楼栋局部坐标：X 0~18、Z -18~0，南立面在 Z=0；门放在 6~12 柱跨内、避开窗洞
+// site_ground.glb 的地面由好几层薄片叠出来，层高只差几厘米，还有上下交叠的，
+// 远处深度精度不够就会一块块闪。按层高排序给递增的 polygonOffset，把先后顺序钉死。
+// 场地中央横着一对多余的路边线（模型自带，压在混凝土场地上，底下没有沥青），
+// 直接从 line_white 里剔掉这两个长条，其余标线（虚线、场内道路边线）保留
+function stripStrayLines(obj) {
+  obj.traverse((child) => {
+    if (!child.isMesh) return
+    const mat = Array.isArray(child.material) ? child.material[0] : child.material
+    if (mat?.name !== 'line_white') return
+
+    const geo = child.geometry
+    const pos = geo.attributes.position
+    const src = geo.index
+    const count = src ? src.count : pos.count
+    const keep = []
+
+    for (let i = 0; i < count; i += 3) {
+      const a = src ? src.getX(i) : i
+      const b = src ? src.getX(i + 1) : i + 1
+      const c = src ? src.getX(i + 2) : i + 2
+
+      const zs = [pos.getZ(a), pos.getZ(b), pos.getZ(c)]
+      const xs = [pos.getX(a), pos.getX(b), pos.getX(c)]
+      const zMin = Math.min(...zs)
+      const zMax = Math.max(...zs)
+      const xMin = Math.min(...xs)
+      const xMax = Math.max(...xs)
+
+      const stray = xMin > -35.7 && xMax < 13.2
+        && ((zMin > -23.5 && zMax < -23.2) || (zMin > -27.8 && zMax < -27.5))
+
+      if (!stray) keep.push(a, b, c)
+    }
+
+    const trimmed = geo.clone()
+    trimmed.setIndex(keep)
+    trimmed.computeBoundingBox()
+    trimmed.computeBoundingSphere()
+    geo.dispose()
+    child.geometry = trimmed
+  })
+}
+
+function staggerGroundDepth(obj) {
+  const layers = []
+  obj.traverse((child) => {
+    if (!child.isMesh) return
+    child.geometry.computeBoundingBox()
+    const bb = child.geometry.boundingBox
+    layers.push({
+      mesh: child,
+      top: bb.max.y,
+      area: (bb.max.x - bb.min.x) * (bb.max.z - bb.min.z),
+    })
+  })
+  // 顶面高的压在上面；顶面一样高时小块叠在大块上（小的铺装叠在整片场地上）
+  layers.sort((a, b) => a.top - b.top || b.area - a.area)
+
+  layers.forEach((layer, i) => {
+    const mats = (Array.isArray(layer.mesh.material) ? layer.mesh.material : [layer.mesh.material])
+      .map((m) => {
+        const mat = m.clone()
+        mat.polygonOffset = true
+        mat.polygonOffsetFactor = -(i + 1)
+        mat.polygonOffsetUnits = -(i + 1) * 2
+        return mat
+      })
+    layer.mesh.material = Array.isArray(layer.mesh.material) ? mats : mats[0]
+  })
+}
+
+// 在建楼的外立面由好几块图元拼出来，外墙、窗框、玻璃有几处刚好落在同一个外皮平面上，
+// 同一深度上谁先画谁后画由驱动决定，镜头一动就闪。按材质给一组递增的 polygonOffset，
+// 把层次钉死：玻璃在最后面，墙板其次，干挂石材/黄色警示条再次，钢构和栏杆在最前面。
+const FACADE_ORDER = {
+  glass: 1,
+  glazing: 1,
+  concrete: 2,
+  concrete_new: 2,
+  wall_white: 2,
+  wall_gray: 2,
+  brick: 3,
+  wood: 3,
+  net_green: 3,
+  paint_red: 3,
+  rebar: 4,
+  stone: 5,
+  hazard_yellow: 5,
+  galvanized: 6,
+  steel_gray: 6,
+  door_gray: 6,
+  board_blue: 6,
+  rail_black: 7,
+  line_white: 7,
+  lamp_red: 7,
+}
+
+function staggerFacadeDepth(obj) {
+  obj.traverse((child) => {
+    if (!child.isMesh) return
+    const list = Array.isArray(child.material) ? child.material : [child.material]
+    const mats = list.map((m) => {
+      const rank = FACADE_ORDER[m.name] ?? 3
+      const mat = m.clone()
+      mat.polygonOffset = true
+      mat.polygonOffsetFactor = -rank * 2
+      mat.polygonOffsetUnits = -rank * 4
+      return mat
+    })
+    child.material = Array.isArray(child.material) ? mats : mats[0]
+  })
+}
+
+// 楼栋局部 X 0~18、Z -18~0，南立面在 Z=0，门放进 6~12 柱跨，避开窗洞
 function addBuilding4Entrance(obj) {
   if (obj.getObjectByName('Building4_Entrance')) return
 
   const group = new THREE.Group()
   group.name = 'Building4_Entrance'
 
-  // 入口平台标高 0.60，门从平台面起算，避免下半截被台阶埋住
+  // 平台标高 0.6，门从平台面起算，不然下截会被台阶埋了
   const baseY = 0.6
   const cx = 9.0
   const doorW = 3.0
@@ -182,12 +299,11 @@ function addBuilding4Entrance(obj) {
     return mesh
   }
 
-  // 门框：两侧竖框 + 上框 + 门槛，整体嵌入墙面 0.04m
   box(frameMat, 0.12, doorH, 0.14, cx - half - 0.06, baseY + doorH / 2, zFrame)
   box(frameMat, 0.12, doorH, 0.14, cx + half + 0.06, baseY + doorH / 2, zFrame)
   box(frameMat, doorW + 0.24, 0.12, 0.14, cx, baseY + doorH - 0.06, zFrame)
   box(frameMat, doorW + 0.24, 0.06, 0.26, cx, baseY + 0.03, zFrame)
-  // 门前踏步：补上门框底部与入口平台之间的高差
+  // 踏步补门框底到平台的高差
   box(frameMat, doorW + 0.5, 0.36, 0.5, cx, 0.42, -0.02)
 
   const leafW = doorW / 2 - 0.015
@@ -220,7 +336,7 @@ function addBuilding4Entrance(obj) {
   obj.add(group)
 }
 
-// 大门门楣招牌文字。GLB 只做蓝底与铝框，字体在这里绘制，避免模型里缺贴图
+// 蓝底和铝框是 GLB 自带的，字得自己画
 function addGateSignText(gate) {
   if (gate.getObjectByName('GateSignText')) return
 
@@ -243,7 +359,7 @@ function addGateSignText(gate) {
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
   )
   mesh.name = 'GateSignText'
-  // 招牌蓝板在模型局部 z=0，正面朝场地外 +Z；留 15mm 间隙避免与蓝板共面
+  // 蓝板在模型局部 z=0、朝场外 +Z，往前挪 15mm 防共面闪
   mesh.position.set(0, 5.06, 0.135)
   gate.add(mesh)
 }

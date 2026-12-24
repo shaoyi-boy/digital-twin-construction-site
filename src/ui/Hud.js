@@ -1,4 +1,4 @@
-// 界面层：只负责 DOM 面板和提示，三维那边通过回调驱动刷新
+// 这里只碰 DOM，三维那边主动把状态推过来
 export class Hud {
   constructor() {
     this.status = document.getElementById('hud-status')
@@ -13,16 +13,13 @@ export class Hud {
     this.timeBtnMap = new Map()
     this.timeStatus = document.getElementById('time-status')
 
-    // 视角切换
     this.viewButtons = document.getElementById('view-buttons')
     this.viewBtnMap = new Map()
 
-    // 设备动画
     this.animPanel = document.getElementById('anim-panel')
     this.animButtons = document.getElementById('anim-buttons')
     this.animBtnMap = new Map()
 
-    // 车辆灯光
     this.btnVehicleLights = document.getElementById('btn-vehicle-lights')
 
     // 风险模拟
@@ -45,6 +42,9 @@ export class Hud {
     this.peopleModels = document.getElementById('people-models')
     this.peopleNote = document.getElementById('people-note')
     this.btnPeopleVisible = document.getElementById('people-visible')
+    this.peopleOnSite = document.getElementById('people-onsite')
+    this.peopleEvac = document.getElementById('people-evac')
+    this.peopleSafe = document.getElementById('people-safe')
 
     // 塔吊：回转 / 变幅 / 升降
     this.cranePanel = document.getElementById('crane-panel')
@@ -67,52 +67,90 @@ export class Hud {
       hoist: document.getElementById('crane-speed-hoist-value'),
     }
 
-    // 恢复默认
     this.btnReset = document.getElementById('btn-reset')
 
-    // 大门
+    // 三套门：工地大门、4 号楼、人行闸机
     this.gatePanel = document.getElementById('gate-panel')
     this.btnGate = document.getElementById('gate-toggle')
     this.gateSpeed = document.getElementById('gate-speed')
     this.gateSpeedValue = document.getElementById('gate-speed-value')
     this.gateStatus = document.getElementById('gate-status')
 
-    // 4 号楼大门
     this.bdoorPanel = document.getElementById('bdoor-panel')
     this.btnBdoor = document.getElementById('bdoor-toggle')
     this.bdoorSpeed = document.getElementById('bdoor-speed')
     this.bdoorSpeedValue = document.getElementById('bdoor-speed-value')
     this.bdoorStatus = document.getElementById('bdoor-status')
 
-    // 人行通道闸机
     this.pedPanel = document.getElementById('ped-panel')
     this.btnPed = document.getElementById('ped-toggle')
     this.pedSpeed = document.getElementById('ped-speed')
     this.pedSpeedValue = document.getElementById('ped-speed-value')
     this.pedStatus = document.getElementById('ped-status')
 
-    // 场景对象
+    // 2 号翻斗车往返
+    this.truckPanel = document.getElementById('truck-panel')
+    this.btnTruck = document.getElementById('truck-toggle')
+    this.truckSpeed = document.getElementById('truck-speed')
+    this.truckSpeedValue = document.getElementById('truck-speed-value')
+    this.truckStatus = document.getElementById('truck-status')
+    // 页面还缓存着旧 HTML 时未必有这块 DOM，缺了就现场补一个，保证控制面板始终出现
+    if (!this.truckPanel) this.buildTruckPanel()
+
     this.objectBlock = document.getElementById('object-block')
     this.objectCount = document.getElementById('object-count')
     this.list = document.getElementById('object-list')
 
-    // 分区折叠状态，只记在本次会话
+    // 折叠状态存个 Map 就行，刷新就回默认
     this.sectionMap = new Map()
     this.setupSections()
 
-    // 点选信息卡
     this.infoCard = document.getElementById('info-card')
     this.infoTitle = document.getElementById('info-title')
     this.infoType = document.getElementById('info-type')
     this.infoBody = document.getElementById('info-body')
     this.btnInfoClose = document.getElementById('info-close')
+
+    // 初始值也把滑块填充画出来
+    for (const el of document.querySelectorAll('#side-panel input[type="range"]')) {
+      setRangeFill(el)
+      el.addEventListener('input', () => setRangeFill(el))
+    }
   }
 
   setStatus(text) {
     this.status.textContent = text
   }
 
-  // 点标题收起 / 展开；「场景对象」默认折叠
+  buildTruckPanel() {
+    const host = document.querySelector('#anim-panel .section-body')
+    if (!host) return
+    const el = document.createElement('div')
+    el.className = 'door-item'
+    el.id = 'truck-panel'
+    el.innerHTML = `
+      <div class="door-head">
+        <span class="door-name">2 号翻斗车往返</span>
+        <button type="button" class="ctrl-toggle compact" id="truck-toggle" aria-pressed="false">
+          <span class="toggle-dot" aria-hidden="true"></span>
+          <span class="btn-state">已暂停</span>
+        </button>
+      </div>
+      <div class="slider-row">
+        <span class="field-label">速度</span>
+        <input type="range" id="truck-speed" min="0.2" max="3" step="0.1" value="1" aria-label="翻斗车行驶速度倍率" />
+        <span class="field-value" id="truck-speed-value">1.0×</span>
+      </div>
+      <p class="status-line" id="truck-status">—</p>`
+    host.appendChild(el)
+    this.truckPanel = el
+    this.btnTruck = el.querySelector('#truck-toggle')
+    this.truckSpeed = el.querySelector('#truck-speed')
+    this.truckSpeedValue = el.querySelector('#truck-speed-value')
+    this.truckStatus = el.querySelector('#truck-status')
+  }
+
+  // 标题点一下收起，状态只放内存里
   setupSections() {
     const sections = document.querySelectorAll('#side-panel .panel-section')
     for (const section of sections) {
@@ -127,7 +165,7 @@ export class Hud {
         head.setAttribute('aria-expanded', String(!collapsed))
       }
 
-      // 以正文 class 为准，同步箭头与 aria
+      // body 的 class 才是准的，箭头和 aria 跟着它对
       setCollapsed(body.classList.contains('is-collapsed'))
       head.addEventListener('click', () => {
         setCollapsed(!body.classList.contains('is-collapsed'))
@@ -140,7 +178,6 @@ export class Hud {
     if (this.btnReset) this.btnReset.addEventListener('click', handler)
   }
 
-  // 按 label 聚合计数
   renderObjectList(objects) {
     const counts = new Map()
     for (const obj of objects) {
@@ -154,7 +191,6 @@ export class Hud {
     if (this.objectCount) this.objectCount.textContent = String(objects.length)
   }
 
-  // items: [{key,label}]，回调收到 key
   renderTimeButtons(items, handler) {
     this.timeButtons.innerHTML = ''
     this.timeBtnMap.clear()
@@ -170,7 +206,6 @@ export class Hud {
     }
   }
 
-  // 高亮当前预设，刷新状态行
   setTimeState(activeKey, text) {
     for (const [k, btn] of this.timeBtnMap) btn.classList.toggle('is-active', k === activeKey)
     if (this.timeStatus) this.timeStatus.textContent = text
@@ -181,12 +216,9 @@ export class Hud {
   }
 
   setVehicleLightState(active) {
-    this.btnVehicleLights.classList.toggle('is-active', active)
-    this.btnVehicleLights.textContent = active ? '车辆灯光：开' : '车辆灯光：关'
-    this.btnVehicleLights.setAttribute('aria-pressed', String(active))
+    setToggle(this.btnVehicleLights, active, '开', '关')
   }
 
-  // items: [{key,label}]，回调收到 key
   renderViewButtons(items, handler) {
     this.viewButtons.innerHTML = ''
     this.viewBtnMap.clear()
@@ -206,7 +238,7 @@ export class Hud {
     for (const [k, btn] of this.viewBtnMap) btn.classList.toggle('is-active', k === key)
   }
 
-  // 漫游且鼠标锁定时才显示准星；被 Esc 解锁后弹暂停提示
+  // 锁定了才显示准星，解锁就弹暂停遮罩
   setMode(mode, locked = false) {
     const roaming = mode === 'roam'
 
@@ -215,9 +247,23 @@ export class Hud {
     this.crosshair.hidden = !(roaming && locked)
     this.overlay.hidden = !(roaming && !locked)
 
-    this.hint.textContent = roaming
-      ? 'W A S D 移动　Shift 加速　鼠标 转向　Esc 暂停'
-      : '左键单击 查看信息　左键拖拽 旋转　滚轮 缩放　右键拖拽 平移'
+    // 按键单独做成键帽，扫一眼就能找到
+    this.hint.innerHTML = roaming
+      ? [
+          ['W A S D', '移动'],
+          ['Shift', '加速'],
+          ['空格', '跳跃'],
+          ['Esc', '暂停'],
+        ]
+          .map(([key, text]) => `<span class="hint-item"><kbd>${key}</kbd>${text}</span>`)
+          .join('')
+      : [
+          ['左键', '查看 / 旋转'],
+          ['滚轮', '缩放'],
+          ['右键', '平移'],
+        ]
+          .map(([key, text]) => `<span class="hint-item"><kbd>${key}</kbd>${text}</span>`)
+          .join('')
   }
 
   bindModeButtons(handler) {
@@ -225,80 +271,102 @@ export class Hud {
     this.btnRoam.addEventListener('click', () => handler('roam'))
   }
 
-  // items: [{key,label,short,running,speed}]
-  // handlers: { onToggle(key), onSpeed(key, value) }
+  // handlers 里是 onToggle / onSpeed；按工种分组，一台设备只占一行
   buildAnimButtons(items, handlers) {
     this.animButtons.innerHTML = ''
-    this.animBtnMap.clear()
+    this.animBtnMap = new Map()
+    this.animRowMap = new Map()
     this.animSpeedMap = new Map()
     this.animSpeedValueMap = new Map()
     this.animPanel.hidden = items.length === 0
 
-    for (const item of items) {
-      const block = document.createElement('div')
-      block.className = 'anim-item'
+    const groups = [
+      ['excavator', '挖掘机'],
+      ['truck', '自卸车'],
+      ['mixer', '搅拌车'],
+    ]
 
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'tool-btn'
-      btn.textContent = item.short || item.label
-      btn.dataset.key = item.key
-      btn.addEventListener('click', () => handlers.onToggle(item.key))
-      block.appendChild(btn)
+    for (const [kind, title] of groups) {
+      const list = items.filter((item) => item.kind === kind)
+      if (!list.length) continue
 
-      // 复用塔吊行的样式（标签 + 滑块 + 数值）
-      const row = document.createElement('div')
-      row.className = 'crane-row'
+      const group = document.createElement('div')
+      group.className = 'mach-group'
 
-      const label = document.createElement('span')
-      label.className = 'crane-label'
-      label.textContent = '速度'
+      const label = document.createElement('p')
+      label.className = 'group-label'
+      label.textContent = title
+      group.appendChild(label)
 
-      const range = document.createElement('input')
-      range.type = 'range'
-      range.className = 'crane-range'
-      range.min = '0.2'
-      range.max = '3'
-      range.step = '0.1'
-      range.value = String(item.speed ?? 1)
-      range.setAttribute('aria-label', `${item.label} 速度倍率`)
+      for (const item of list) {
+        const row = document.createElement('div')
+        row.className = 'mach-row'
 
-      const value = document.createElement('span')
-      value.className = 'crane-value'
-      value.textContent = formatSpeed(item.speed ?? 1)
+        const toggle = document.createElement('button')
+        toggle.type = 'button'
+        toggle.className = 'mach-switch'
+        toggle.setAttribute('aria-label', `${item.label} 启停`)
+        toggle.addEventListener('click', () => handlers.onToggle(item.key))
 
-      range.addEventListener('input', () => {
-        const v = Number(range.value)
-        value.textContent = formatSpeed(v)
-        handlers.onSpeed(item.key, v)
-      })
+        const name = document.createElement('span')
+        name.className = 'mach-name'
+        name.title = item.label
+        name.textContent = item.short || item.label
 
-      row.appendChild(label)
-      row.appendChild(range)
-      row.appendChild(value)
-      block.appendChild(row)
+        const range = document.createElement('input')
+        range.type = 'range'
+        range.className = 'mach-range'
+        range.min = '0.2'
+        range.max = '3'
+        range.step = '0.1'
+        range.value = String(item.speed ?? 1)
+        range.setAttribute('aria-label', `${item.label} 速度倍率`)
 
-      this.animButtons.appendChild(block)
-      this.animBtnMap.set(item.key, btn)
-      this.animSpeedMap.set(item.key, range)
-      this.animSpeedValueMap.set(item.key, value)
+        const value = document.createElement('span')
+        value.className = 'mach-speed'
+        value.textContent = formatSpeed(item.speed ?? 1)
+
+        range.addEventListener('input', () => {
+          const v = Number(range.value)
+          value.textContent = formatSpeed(v)
+          setRangeFill(range)
+          handlers.onSpeed(item.key, v)
+        })
+
+        row.append(toggle, name, range, value)
+        group.appendChild(row)
+
+        this.animBtnMap.set(item.key, toggle)
+        this.animRowMap.set(item.key, row)
+        this.animSpeedMap.set(item.key, range)
+        this.animSpeedValueMap.set(item.key, value)
+      }
+
+      this.animButtons.appendChild(group)
     }
+
     this.setAnimState(items)
   }
 
   setAnimState(items) {
     for (const item of items) {
-      const btn = this.animBtnMap.get(item.key)
-      if (btn) btn.classList.toggle('is-active', item.running)
+      const toggle = this.animBtnMap.get(item.key)
+      if (toggle) {
+        toggle.classList.toggle('is-active', !!item.running)
+        toggle.setAttribute('aria-pressed', String(!!item.running))
+      }
+      this.animRowMap?.get(item.key)?.classList.toggle('is-off', !item.running)
 
       const range = this.animSpeedMap?.get(item.key)
       const value = this.animSpeedValueMap?.get(item.key)
-      if (range && document.activeElement !== range) range.value = String(item.speed ?? 1)
+      if (range && document.activeElement !== range) {
+        range.value = String(item.speed ?? 1)
+        setRangeFill(range)
+      }
       if (value) value.textContent = formatSpeed(item.speed ?? 1)
     }
   }
 
-  // handlers: { onSlew, onTrolley, onHoist, onTrolleyAuto, onHoistAuto, onSpeed }
   bindCrane(handlers) {
     this.btnCraneSlew.addEventListener('click', handlers.onSlew)
     this.craneTrolley.addEventListener('input', (e) => handlers.onTrolley(Number(e.target.value)))
@@ -311,56 +379,55 @@ export class Hud {
     }
   }
 
-  // 绳长量程 (m)，由三维侧传入
+  // 量程是三维那边算好了传进来的
   setCraneRange(min, max) {
     this.craneHoist.min = String(min)
     this.craneHoist.max = String(max)
   }
 
-  // 幅度量程 (m)：内侧 2.5，外侧到大臂臂尖
+  // 幅度按大臂长度算，别写死
   setTrolleyRange(min, max) {
     this.craneTrolley.min = String(min)
     this.craneTrolley.max = String(max)
   }
 
   setCraneState(s) {
-    this.btnCraneSlew.textContent = s.slewOn ? '塔吊回转：开' : '塔吊回转：停'
-    this.btnCraneSlew.classList.toggle('is-active', s.slewOn)
-    this.btnCraneSlew.setAttribute('aria-pressed', String(s.slewOn))
+    setToggle(this.btnCraneSlew, s.slewOn, '运行', '停')
 
-    // 拖滑块时不要被回写打断
+    // 正在拖的时候别回写，不然滑块会跳
     if (document.activeElement !== this.craneTrolley) {
       this.craneTrolley.value = String(Number(s.trolleyR.toFixed(1)))
+      setRangeFill(this.craneTrolley)
     }
     if (this.craneTrolleyValue) this.craneTrolleyValue.textContent = `${s.trolleyR.toFixed(1)} m`
 
     if (document.activeElement !== this.craneHoist) {
       this.craneHoist.value = String(Number(s.ropeLen.toFixed(1)))
+      setRangeFill(this.craneHoist)
     }
     if (this.craneHoistValue) this.craneHoistValue.textContent = `${s.ropeLen.toFixed(1)} m`
 
-    this.btnCraneTrolleyAuto.classList.toggle('is-active', !!s.trolleyAuto)
-    this.btnCraneTrolleyAuto.setAttribute('aria-pressed', String(!!s.trolleyAuto))
-    this.btnCraneAuto.classList.toggle('is-active', !!s.hoistAuto)
-    this.btnCraneAuto.setAttribute('aria-pressed', String(!!s.hoistAuto))
+    setToggle(this.btnCraneTrolleyAuto, !!s.trolleyAuto, '自动', '手动')
+    setToggle(this.btnCraneAuto, !!s.hoistAuto, '自动', '手动')
 
-    // 速度倍率
     if (s.mul) {
       for (const key of ['slew', 'trolley', 'hoist']) {
         const el = this.craneSpeed[key]
-        if (el && document.activeElement !== el) el.value = String(s.mul[key])
+        if (el && document.activeElement !== el) {
+          el.value = String(s.mul[key])
+          setRangeFill(el)
+        }
         const v = this.craneSpeedValue[key]
         if (v) v.textContent = formatSpeed(s.mul[key])
       }
     }
 
     this.craneStatus.textContent =
-      `回转角 ${s.slewDeg.toFixed(1)}°　角速度 ${s.slewSpeed.toFixed(2)}°/s` +
-      `　幅度 ${s.trolleyR.toFixed(1)} m　绳长 ${s.ropeLen.toFixed(1)} m` +
-      `　吊钩离地 ${s.hookHeight.toFixed(1)} m`
+      `回转 ${s.slewDeg.toFixed(1)}° · ${s.slewSpeed.toFixed(2)}°/s` +
+      ` · 幅度 ${s.trolleyR.toFixed(1)} m · 绳长 ${s.ropeLen.toFixed(1)} m` +
+      ` · 钩高 ${s.hookHeight.toFixed(1)} m`
   }
 
-  // 节点缺失时禁用整个分区
   disableCrane(reason) {
     this.cranePanel.classList.add('is-disabled')
     const disabled = [
@@ -374,25 +441,24 @@ export class Hud {
     this.craneStatus.textContent = reason || '塔吊动画不可用'
   }
 
-  // handlers: { onToggle, onSpeed }
   bindGate(handlers) {
     this.btnGate.addEventListener('click', handlers.onToggle)
     this.gateSpeed.addEventListener('input', () => handlers.onSpeed(Number(this.gateSpeed.value)))
   }
 
   setGateState(s) {
-    this.btnGate.textContent = s.open ? '大门：打开' : '大门：关闭'
-    this.btnGate.classList.toggle('is-active', s.open)
-    this.btnGate.setAttribute('aria-pressed', String(s.open))
+    setToggle(this.btnGate, s.open, '打开', '关闭')
 
-    if (document.activeElement !== this.gateSpeed) this.gateSpeed.value = String(s.speed)
+    if (document.activeElement !== this.gateSpeed) {
+      this.gateSpeed.value = String(s.speed)
+      setRangeFill(this.gateSpeed)
+    }
     if (this.gateSpeedValue) this.gateSpeedValue.textContent = formatSpeed(s.speed)
 
     this.gateStatus.textContent =
-      `左扇 / 右扇 ${s.deg.toFixed(1)}° / ${s.deg.toFixed(1)}°　最大 ${s.maxDeg}°`
+      `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°${s.sensorOpen ? ' · 车辆感应' : ''}`
   }
 
-  // 节点缺失时禁用
   disableGate(reason) {
     this.gatePanel.classList.add('is-disabled')
     if (this.btnGate) this.btnGate.disabled = true
@@ -400,22 +466,45 @@ export class Hud {
     this.gateStatus.textContent = reason || '大门动画不可用'
   }
 
-  // 4 号楼大门，交互与工地大门一致
+  bindTruck(handlers) {
+    this.btnTruck?.addEventListener('click', handlers.onToggle)
+    this.truckSpeed?.addEventListener('input', () => handlers.onSpeed(Number(this.truckSpeed.value)))
+  }
+
+  setTruckState(s) {
+    setToggle(this.btnTruck, s.running, '运行中', '已暂停')
+    if (this.truckSpeed && document.activeElement !== this.truckSpeed) {
+      this.truckSpeed.value = String(s.speedScale)
+      setRangeFill(this.truckSpeed)
+    }
+    if (this.truckSpeedValue) this.truckSpeedValue.textContent = formatSpeed(s.speedScale)
+    if (this.truckStatus) this.truckStatus.textContent = s.text || '—'
+  }
+
+  disableTruck(reason) {
+    this.truckPanel?.classList.add('is-disabled')
+    if (this.btnTruck) this.btnTruck.disabled = true
+    if (this.truckSpeed) this.truckSpeed.disabled = true
+    if (this.truckStatus) this.truckStatus.textContent = reason || '2 号翻斗车不可用'
+  }
+
+  // 跟工地大门一套逻辑
   bindBuildingDoor(handlers) {
     this.btnBdoor.addEventListener('click', handlers.onToggle)
     this.bdoorSpeed.addEventListener('input', () => handlers.onSpeed(Number(this.bdoorSpeed.value)))
   }
 
   setBuildingDoorState(s) {
-    this.btnBdoor.textContent = s.open ? '大门：打开' : '大门：关闭'
-    this.btnBdoor.classList.toggle('is-active', s.open)
-    this.btnBdoor.setAttribute('aria-pressed', String(s.open))
+    setToggle(this.btnBdoor, s.open, '打开', '关闭')
 
-    if (document.activeElement !== this.bdoorSpeed) this.bdoorSpeed.value = String(s.speed)
+    if (document.activeElement !== this.bdoorSpeed) {
+      this.bdoorSpeed.value = String(s.speed)
+      setRangeFill(this.bdoorSpeed)
+    }
     if (this.bdoorSpeedValue) this.bdoorSpeedValue.textContent = formatSpeed(s.speed)
 
     this.bdoorStatus.textContent =
-      `左扇 / 右扇 ${s.deg.toFixed(1)}° / ${s.deg.toFixed(1)}°　最大 ${s.maxDeg}°`
+      `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°`
   }
 
   disableBuildingDoor(reason) {
@@ -425,22 +514,22 @@ export class Hud {
     this.bdoorStatus.textContent = reason || '4 号楼大门动画不可用'
   }
 
-  // 人行通道闸机
   bindPedGate(handlers) {
     this.btnPed.addEventListener('click', handlers.onToggle)
     this.pedSpeed.addEventListener('input', () => handlers.onSpeed(Number(this.pedSpeed.value)))
   }
 
   setPedGateState(s) {
-    this.btnPed.textContent = s.open ? '闸机：打开' : '闸机：关闭'
-    this.btnPed.classList.toggle('is-active', s.open)
-    this.btnPed.setAttribute('aria-pressed', String(s.open))
+    setToggle(this.btnPed, s.open, '打开', '关闭')
 
-    if (document.activeElement !== this.pedSpeed) this.pedSpeed.value = String(s.speed)
+    if (document.activeElement !== this.pedSpeed) {
+      this.pedSpeed.value = String(s.speed)
+      setRangeFill(this.pedSpeed)
+    }
     if (this.pedSpeedValue) this.pedSpeedValue.textContent = formatSpeed(s.speed)
 
     this.pedStatus.textContent =
-      `左翼 / 右翼 ${s.deg.toFixed(1)}° / ${s.deg.toFixed(1)}°　最大 ${s.maxDeg}°`
+      `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°`
   }
 
   disablePedGate(reason) {
@@ -450,7 +539,6 @@ export class Hud {
     this.pedStatus.textContent = reason || '人行通道闸机动画不可用'
   }
 
-  // items: [{key,label,active}]，回调收到 key
   renderRiskButtons(items, handler) {
     this.riskButtons.innerHTML = ''
     this.riskBtnMap.clear()
@@ -467,7 +555,7 @@ export class Hud {
     this.setRiskState(items)
   }
 
-  // 高亮激活项，同步顶部告警条
+  // 告警条只在有风险时才露出来
   setRiskState(items) {
     for (const item of items) {
       const btn = this.riskBtnMap.get(item.key)
@@ -491,7 +579,6 @@ export class Hud {
     this.btnRiskClear.addEventListener('click', handler)
   }
 
-  // 处置措施按钮，items 同上
   renderMeasureButtons(items, handler) {
     if (!this.measureButtons) return
     this.measureButtons.innerHTML = ''
@@ -516,13 +603,15 @@ export class Hud {
     }
   }
 
-  // worker.glb 没就绪时禁用整个人员分区
+  // 人员模型没起来就把整块置灰
   disablePeople(reason) {
     if (!this.peoplePanel) return
     this.peoplePanel.classList.add('is-disabled')
     if (this.peopleZones) this.peopleZones.innerHTML = ''
-    if (this.peopleModels) this.peopleModels.textContent = ''
-    if (this.peopleSummary) this.peopleSummary.textContent = reason || '人员系统不可用'
+    if (this.peopleModels) this.peopleModels.textContent = reason || '人员系统不可用'
+    if (this.peopleOnSite) this.peopleOnSite.textContent = '—'
+    if (this.peopleEvac) this.peopleEvac.textContent = '—'
+    if (this.peopleSafe) this.peopleSafe.textContent = '—'
     if (this.peopleRisk) this.peopleRisk.textContent = '—'
     if (this.peopleTemp) this.peopleTemp.textContent = '—'
     if (this.peopleTotal) this.peopleTotal.textContent = '0'
@@ -534,37 +623,32 @@ export class Hud {
   }
 
   setPeopleVisible(visible) {
-    if (!this.btnPeopleVisible) return
-    this.btnPeopleVisible.textContent = visible ? '人员显示：显示' : '人员显示：隐藏'
-    this.btnPeopleVisible.classList.toggle('is-active', !!visible)
-    this.btnPeopleVisible.setAttribute('aria-pressed', String(!!visible))
+    setToggle(this.btnPeopleVisible, visible, '显示', '隐藏')
   }
 
-  // stats 来自 People.getStats()，info: { tempC, riskText, zoneTemps }
+  // stats 来自 People.getStats()
   updatePeople(stats, info = {}) {
     if (!this.peoplePanel || !stats) return
     const baseC = info.tempC ?? 0
     const zoneTemps = info.zoneTemps || {}
 
     if (this.peopleTotal) this.peopleTotal.textContent = String(stats.total)
-    if (this.peopleSummary) {
-      this.peopleSummary.textContent =
-        `在场 ${stats.onSite} 人　疏散中 ${stats.evacuating} 人　安全区 ${stats.safe} 人`
-    }
+    if (this.peopleOnSite) this.peopleOnSite.textContent = String(stats.onSite)
+    if (this.peopleEvac) this.peopleEvac.textContent = String(stats.evacuating)
+    if (this.peopleSafe) this.peopleSafe.textContent = String(stats.safe)
     if (this.peopleTemp) {
-      // 有火场时气温上浮，取受影响分区最大升温
+      // 取受影响分区里升温最大的那个
       const maxHeat = Math.max(0, ...Object.values(zoneTemps))
       this.peopleTemp.textContent = `${Math.round(baseC)} °C${maxHeat > 1 ? `　↑${Math.round(maxHeat)}` : ''}`
     }
     if (this.peopleRisk) this.peopleRisk.textContent = info.riskText || '当前无风险，工地运行正常'
 
-    // 人员构成，隐藏时也照常显示
     if (this.peopleModels && stats.models) {
-      this.peopleModels.textContent =
-        '人员构成　' +
-        stats.models.filter((m) => m.count > 0).map((m) => `${m.label} ${m.count}`).join('　·　')
+      this.peopleModels.innerHTML = stats.models
+        .filter((m) => m.count > 0)
+        .map((m) => `<span>${m.label}<em>${m.count}</em></span>`)
+        .join('')
     }
-    // 隐藏时仍按实际统计
     if (this.peopleNote) {
       this.peopleNote.textContent = stats.visible
         ? '隐藏仅影响显示，人数仍按实际状态统计'
@@ -586,7 +670,6 @@ export class Hud {
     this.btnInfoClose.addEventListener('click', handler)
   }
 
-  // info 为空就收起卡片
   showInfo(info) {
     if (!info) {
       this.hideInfo()
@@ -615,13 +698,31 @@ export class Hud {
     this.infoCard.hidden = true
   }
 
-  // 点遮罩继续漫游；指针锁定必须由用户手势触发
+  // 指针锁定必须用户点一下，脚本直接锁会被浏览器拒
   bindOverlayClick(handler) {
     this.overlay.addEventListener('click', handler)
   }
 }
 
-// 1 显示成 "1.0×"
 function formatSpeed(v) {
   return `${Number(v).toFixed(1)}×`
+}
+
+// 开关类按钮：样式、aria 与右侧状态文字一起改
+function setToggle(btn, on, onText, offText) {
+  if (!btn) return
+  btn.classList.toggle('is-active', !!on)
+  btn.setAttribute('aria-pressed', String(!!on))
+  const state = btn.querySelector('.btn-state')
+  if (state) state.textContent = on ? onText : offText
+}
+
+// 滑块已填充的部分靠这个变量画，值一改就要跟着刷新
+function setRangeFill(el) {
+  if (!el) return
+  const min = Number(el.min || 0)
+  const max = Number(el.max || 100)
+  const v = Number(el.value)
+  const pct = max > min ? ((v - min) / (max - min)) * 100 : 0
+  el.style.setProperty('--fill', `${Math.min(100, Math.max(0, pct)).toFixed(1)}%`)
 }

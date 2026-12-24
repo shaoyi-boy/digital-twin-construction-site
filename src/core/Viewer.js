@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
-// 三维视口：渲染器、场景、相机和渲染循环都在这里，上层只管往 scene 加东西
+// three 这套初始化，外面只管往 scene 里塞模型
 export class Viewer {
   constructor(canvas) {
     this.canvas = canvas
@@ -22,11 +22,12 @@ export class Viewer {
 
     this.scene = new THREE.Scene()
 
-    // 初始机位在东南方向，俯视整个工地
+    // 东南角起步，正好俯视整个工地
+    // near 用 0.3：工地地面是好几层几乎共面的贴图，near 太小远处会深度打架闪烁
     this.camera = new THREE.PerspectiveCamera(
       50,
       window.innerWidth / window.innerHeight,
-      0.1,
+      0.3,
       2000
     )
     this.camera.position.set(62, 52, 78)
@@ -37,13 +38,13 @@ export class Viewer {
     this.controls.dampingFactor = 0.06
     this.controls.minDistance = 6
     this.controls.maxDistance = 340
-    // 限制俯仰角，别让相机钻到地面下
+    // 别让相机钻到地面下面
     this.controls.maxPolarAngle = Math.PI * 0.495
 
     window.addEventListener('resize', () => this.resize())
   }
 
-  // fn 的参数是距上一帧的秒数
+  // fn 收到的是距上一帧的秒数
   onUpdate(fn) {
     this.updaters.push(fn)
   }
@@ -56,11 +57,11 @@ export class Viewer {
     this.renderer.setSize(w, h)
   }
 
-  // 自动取景：按包围盒 8 个角点算距离，比包围球更贴合这种又扁又宽的场地
+  // 拿包围盒 8 个角点算距离，比包围球贴合这种又扁又宽的场地
   frameBounds(box, padding = 1.08) {
     const center = box.getCenter(new THREE.Vector3())
 
-    // 视点压低一些，塔吊 36m 会把几何中心抬太高
+    // 视点压低点，塔吊 36m 会把几何中心抬太高
     center.y = box.min.y + (box.max.y - box.min.y) * 0.18
 
     const dir = new THREE.Vector3(0.78, 0.58, 0.95).normalize()
@@ -94,7 +95,6 @@ export class Viewer {
     return dist
   }
 
-  // 相机平滑飞到指定位置和视点
   flyTo(position, target, duration = 1.2) {
     const fromPos = this.camera.position.clone()
     const fromTarget = this.controls.target.clone()
@@ -116,11 +116,11 @@ export class Viewer {
   start() {
     this.renderer.setAnimationLoop(() => {
       const now = performance.now()
-      // dt 上限 0.1s，切标签页回来时时间差很大，不截会跳帧
+      // dt 卡在 0.1s 以内，切走标签页再回来时间差很大，不截会跳帧
       const dt = Math.min((now - this.lastTime) / 1000, 0.1)
       this.lastTime = now
 
-      // 漫游时相机交给 RoamController，否则 OrbitControls.update 会把朝向拽回去
+      // 漫游时相机归 RoamController，这里再 update 会把朝向拽回去
       if (this.controls.enabled) this.controls.update()
       for (const fn of this.updaters) fn(dt)
       this.renderer.render(this.scene, this.camera)

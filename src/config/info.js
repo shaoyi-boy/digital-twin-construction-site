@@ -1,5 +1,4 @@
-// 场景对象信息库：点选对象后按它的模型文件（userData.source）来这取展示信息
-// 参数取自 Blender 端 config.py 的建模参数
+// 点选后按 userData.source 来这查展示信息，参数跟 Blender 端 config.py 对得上
 export const OBJECT_INFO = {
   'pit.glb': {
     title: '基坑',
@@ -42,6 +41,20 @@ export const OBJECT_INFO = {
     type: '主体结构',
     desc: '在标准框架基础上加高 2 层，新浇筑层采用满堂钢管支撑与木模，用于表达施工进度。',
     params: [['柱网', '3 × 3 / 柱距 6 m'], ['层高', '3 m'], ['层数', '5 层（含新增 2 层）']],
+  },
+  'building_frame_plus.glb': {
+    title: '在建楼层 4 号',
+    type: '主体结构',
+    desc: '全场最高的在建主体，现浇钢筋混凝土框架，平面 18 × 18 m、10 层到顶。屋面以上为待浇筑层：柱筋已绑扎、满堂钢管支撑与木模就位、四周挂密目安全网；屋面设出屋面楼梯间与临时机房，顶部装红色航空警示灯。',
+    params: [
+      ['平面尺寸', '18 × 18 m'],
+      ['柱网', '3 × 3 / 柱距 6 m'],
+      ['层高 / 层数', '3 m / 10 层'],
+      ['屋面标高', '27.6 m'],
+      ['总高（含架体）', '30.7 m'],
+      ['柱截面', '450 × 450 mm'],
+      ['施工状态', '顶层柱筋绑扎、模板支设'],
+    ],
   },
   'tower_crane.glb': {
     title: '塔式起重机',
@@ -129,7 +142,7 @@ export const OBJECT_INFO = {
   },
 }
 
-// 标题优先用对象自己的编号名（如「在建楼层 2 号」），便于区分同类对象
+// 有编号名就用编号名，同类对象才分得清
 export function getObjectInfo(source, label) {
   const hit = OBJECT_INFO[source]
   if (hit) return { ...hit, title: label || hit.title, label }

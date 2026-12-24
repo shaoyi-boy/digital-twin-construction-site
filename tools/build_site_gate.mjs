@@ -161,11 +161,8 @@ function buildGateHouse(p) {
   p.box([0.62, 0.42, 0.03], [hx + 0.75, 0.75, hz - sz / 2 - 0.34], null, 'steel_gray')
 }
 
-// 地面减速带与车道标线
+// 地面车道标线（门口不设减速带，避免横穿门洞的黄线）
 function buildGroundMarks(p) {
-  for (const z of [2.2, 3.6]) {
-    p.box([OPEN_W - 0.4, 0.06, 0.36], [0, 0.03, z], null, 'hazard_yellow')
-  }
   p.box([0.18, 0.015, 7.0], [-OPEN_W / 2 + 0.5, 0.008, 0], null, 'line_white')
   p.box([0.18, 0.015, 7.0], [OPEN_W / 2 - 0.5, 0.008, 0], null, 'line_white')
   for (let x = -OPEN_W / 2 + 0.9; x <= OPEN_W / 2 - 0.9; x += 1.0) {
