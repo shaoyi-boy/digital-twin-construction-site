@@ -339,7 +339,9 @@ export class Surroundings {
       if (b.site) continue
 
       const { hasShops, ix, iz } = blockInner(b)
-      if (hasShops) addStreetFronts(b, homeGeos, propGeos, this.colliders, rng)
+      // 靠工地近的街区做精细版，远一点的街区保留通用造型，维持都市天际线即可
+      const near = Math.hypot(b.cx, b.cz) <= 186
+      if (hasShops) addStreetFronts(b, homeGeos, propGeos, this.colliders, rng, near, glowGeos)
       if (ix < 5 || iz < 5) continue
 
       // 内部十字小路，把地块分成四块一样大的
@@ -374,24 +376,52 @@ export class Surroundings {
             0.92 + rng() * 0.14
           )
 
-          if (glass) {
-            addGlassTower(glassGeos, px, pz, w, d, h, color, PAD_Y, rng)
-          } else {
-            addTower(office ? officeGeos : homeGeos, px, pz, w, d, h, color, PAD_Y, rng)
-          }
-
-          // 楼门朝街区中心开，也就是朝着内部小路
           const towardX = Math.abs(b.cx - px) > Math.abs(b.cz - pz)
-          addEntrance(
-            propGeos,
-            px,
-            pz,
-            w,
-            d,
-            towardX ? Math.sign(b.cx - px) : 0,
-            towardX ? 0 : Math.sign(b.cz - pz),
-            h
-          )
+          const toward = towardX
+            ? { x: Math.sign(b.cx - px), z: 0 }
+            : { x: 0, z: Math.sign(b.cz - pz) }
+
+          // 工地西北侧临街街区、靠近工地的地标样楼，做成带裙房、退台、竖向装饰翼和塔冠的都市写字楼
+          const isLandmark =
+            Math.abs(b.cx + 92.15) < 1.2 &&
+            Math.abs(b.cz + 92.15) < 1.2 &&
+            qx === 1 &&
+            qz === 1
+
+          if (isLandmark) {
+            addLandmarkTower(glassGeos, propGeos, glowGeos, px, pz, w, d, PAD_Y)
+          } else if (near) {
+            // 近处街区：高楼沿用样本楼的细化造型（随机换色/改细节，高度保持原值），其它楼按玻璃/办公/住宅细分
+            if (glass && h >= 38) {
+              addMetroTower(glassGeos, propGeos, glowGeos, px, pz, w, d, PAD_Y, makeMetroConfig(rng, h, true))
+            } else {
+              addNearBuilding(
+                officeGeos, homeGeos, glassGeos, propGeos, glowGeos,
+                px, pz, w, d, h, color, glass, office, PAD_Y, rng, toward
+              )
+            }
+          } else if (glass && h >= 58 && rng() < 0.6) {
+            // 远处高楼也混入一部分地标造型（简化裙房细节），其余保持原样
+            addMetroTower(glassGeos, propGeos, glowGeos, px, pz, w, d, PAD_Y, makeMetroConfig(rng, h, false))
+          } else {
+            if (glass) {
+              addGlassTower(glassGeos, px, pz, w, d, h, color, PAD_Y, rng)
+            } else {
+              addTower(office ? officeGeos : homeGeos, px, pz, w, d, h, color, PAD_Y, rng)
+            }
+
+            // 楼门朝街区中心开，也就是朝着内部小路
+            addEntrance(
+              propGeos,
+              px,
+              pz,
+              w,
+              d,
+              toward.x,
+              toward.z,
+              h
+            )
+          }
 
           b.foot.push({ x: px, z: pz, hw: w / 2 + 2.2, hd: d / 2 + 2.2 })
           // 漫游碰撞用裙房外皮，比塔身宽一圈
@@ -422,7 +452,11 @@ export class Surroundings {
       const w = 13 + rng() * 12
       const d = 13 + rng() * 12
       const h = 70 + rng() * 120
-      addGlassTower(glassGeos, px, pz, w, d, h, pick(rng, GLASS), GROUND_Y, rng, false)
+      if (rng() < 0.5) {
+        addMetroTower(glassGeos, propGeos, glowGeos, px, pz, w, d, GROUND_Y, makeMetroConfig(rng, h, false))
+      } else {
+        addGlassTower(glassGeos, px, pz, w, d, h, pick(rng, GLASS), GROUND_Y, rng, false)
+      }
       this.colliders.push({ x: px, z: pz, hw: w * 0.58, hd: d * 0.58 })
     }
 
@@ -436,6 +470,9 @@ export class Surroundings {
 
     // 环路外的人行道上摆公交站
     addBusStops(propGeos)
+
+    // 工地环路内外的人行道上摆一圈小摊：早餐车、烤红薯、水果摊、小百货、花摊、贴膜摊
+    addStreetStalls(this.colliders, propGeos, glowGeos, rng)
 
     // 三套立面各合并成一个网格，玻璃幕墙单独一套材质
     this.buildingMats = [buildingMaterial('office'), buildingMaterial('home')]
@@ -1183,7 +1220,7 @@ function addTower(geos, x, z, w, d, h, color, baseY, rng, fullRoof = true) {
     paint(wall, wallCol)
     geos.push(wall)
 
-    const cap = plainBox(PARAPET_T + 0.18, 0.12, len + 0.14)
+    const cap = plainBox(PARAPET_T + 0.18, 0.12, len - 0.2)
     cap.translate(x + sx * (bw / 2 - PARAPET_T / 2), y + PARAPET_H + 0.06, z)
     paint(cap, capCol)
     geos.push(cap)
@@ -1435,6 +1472,752 @@ function addGlassTower(geos, x, z, w, d, h, color, baseY, rng, fullRoof = true) 
   addTower(geos, x, z, w, d, h, shell, baseY, rng, fullRoof)
 }
 
+// 地标风格高层：裙房柱廊 + 退台塔身 + 竖向装饰翼 + 设备层 + 通透塔冠 + 桅杆
+// 配色、层数、装饰翼、塔冠、桅杆都做成参数，多栋高楼复用同一套造型但各有不同
+const METRO_PALETTES = [
+  // 铜金（样本楼）
+  { glass: 0x86a7c3, glassTop: 0x587d99, glassPodium: 0x7496b3, metal: 0xc4aa7c, metalLight: 0xdfcda8, metalDark: 0x7c6a52, steelDark: 0x445460, silver: 0xd4dade, balustrade: 0xa8c4d2, hedge: 0x4f7a3c, planter: 0x7e7a70, deck: 0x777a76 },
+  // 银灰钢构
+  { glass: 0x9ab3c6, glassTop: 0x6b889e, glassPodium: 0x86a1b4, metal: 0xb9c2c8, metalLight: 0xe0e6ea, metalDark: 0x77838a, steelDark: 0x3f4c56, silver: 0xe8edf0, balustrade: 0xb6cedb, hedge: 0x527c40, planter: 0x7b7f82, deck: 0x7a7f82 },
+  // 紫铜
+  { glass: 0x92afc1, glassTop: 0x607e92, glassPodium: 0x7d9aad, metal: 0xb87f5e, metalLight: 0xdcb28e, metalDark: 0x7a4f3b, steelDark: 0x4b3f38, silver: 0xd9d2c8, balustrade: 0xaec6d2, hedge: 0x567f3c, planter: 0x7d766c, deck: 0x77756f },
+  // 炭黑
+  { glass: 0x8ba6ba, glassTop: 0x56738a, glassPodium: 0x7791a6, metal: 0x55636d, metalLight: 0x9aa9b2, metalDark: 0x333f47, steelDark: 0x2b353d, silver: 0xc6cfd5, balustrade: 0xa9c2d1, hedge: 0x4b7438, planter: 0x6e7377, deck: 0x6d7276 },
+  // 香槟米金
+  { glass: 0x93b2c8, glassTop: 0x638197, glassPodium: 0x7f9cb0, metal: 0xd2bd92, metalLight: 0xefe1bf, metalDark: 0x8e7b5a, steelDark: 0x4a4d4d, silver: 0xe4e2da, balustrade: 0xb0c9d6, hedge: 0x547c3e, planter: 0x807a6f, deck: 0x7a7872 },
+]
+
+const METRO_FIN_BANDS = [
+  [0.34, 0.68],
+  [0.5],
+  [0.3, 0.62],
+  [0.26, 0.52, 0.78],
+]
+const METRO_FIN_BANDS2 = [[0.52], [0.5], [0.38, 0.72]]
+
+function makeMetroConfig(rng, h, full = true) {
+  // 总高保持原楼的高度：塔冠、桅杆都算在 h 之内，楼身按剩余高度排层数
+  const T = Math.max(38, Math.min(196, h))
+  const floorH = 3.4
+  const mechH = 2.2
+  const topBandH = 3.4
+  const crownH = Math.max(3.4, Math.min(9.5, T * 0.08))
+  const crownStyle = pick(rng, ['frame', 'ribbed', 'solid'])
+  const spireRoll = rng()
+  let spireH = 0
+  let spireExt = 0
+  if (spireRoll >= 0.28) {
+    spireH = spireRoll < 0.72
+      ? Math.max(4, Math.min(18, T * 0.14))
+      : Math.max(6, Math.min(22, T * 0.2))
+    const extOf = (s) => {
+      const needle = Math.max(3, s * 0.38)
+      return crownStyle === 'solid' ? 0.42 + s + needle : 1.2 - crownH + s + needle
+    }
+    // 桅杆伸出部分不超过总高的四分之一，短楼自动收短，避免比原来高出一截
+    const maxExt = T * 0.25
+    spireExt = extOf(spireH)
+    while (spireExt > maxExt && spireH > 3) {
+      spireH *= 0.86
+      spireExt = extOf(spireH)
+    }
+  }
+  const bodyTarget = Math.max(24, T - spireExt)
+  const podiumFloors = Math.max(2, Math.min(4, Math.round(bodyTarget / 20)))
+  const podiumH = podiumFloors * floorH
+  const remain = bodyTarget - podiumH - mechH - 0.3 - topBandH - 0.32 - crownH
+  const totalFl = Math.max(4, Math.round(remain / floorH))
+  const upperFl = Math.max(2, Math.round(totalFl * 0.38))
+  const lowerFl = Math.max(2, totalFl - upperFl)
+  return {
+    podiumH,
+    lowerH: lowerFl * floorH,
+    upperH: upperFl * floorH,
+    crownH,
+    topBandH,
+    mechH,
+    spireH,
+    pal: pick(rng, METRO_PALETTES),
+    jitter: 0.93 + rng() * 0.13,
+    fins: 3 + Math.floor(rng() * 3),
+    fins2: 2 + Math.floor(rng() * 2),
+    bands: pick(rng, METRO_FIN_BANDS),
+    bands2: pick(rng, METRO_FIN_BANDS2),
+    mechBands: 2 + Math.floor(rng() * 3),
+    crownStyle,
+    beacon: rng() < 0.55,
+    full,
+  }
+}
+
+function addMetroTower(glassGeos, propGeos, glowGeos, x, z, w, d, baseY, cfg) {
+  const pal = cfg.pal
+  const jit = cfg.jitter ?? 1
+  const tint = (hex) => new THREE.Color(hex).multiplyScalar(jit)
+  const glassAdd = (bw, bh, bd, cx, cy, cz, color) => {
+    const g = facadeBox(bw, bh, bd, 3.2, 3.4)
+    g.translate(cx, cy, cz)
+    paint(g, color)
+    glassGeos.push(g)
+  }
+  const trimAdd = (bw, bh, bd, cx, cy, cz, color) => {
+    const g = plainBox(bw, bh, bd)
+    g.translate(cx, cy, cz)
+    paint(g, color)
+    propGeos.push(g)
+  }
+  const glowAdd = (bw, bh, bd, cx, cy, cz, color) => {
+    const g = new THREE.BoxGeometry(bw, bh, bd)
+    g.translate(cx, cy, cz)
+    paint(g, color)
+    glowGeos.push(g)
+  }
+  const C = {
+    glass: tint(pal.glass),
+    glassTop: tint(pal.glassTop),
+    glassPodium: tint(pal.glassPodium),
+    metal: pal.metal,
+    metalLight: pal.metalLight,
+    metalDark: pal.metalDark,
+    steelDark: pal.steelDark,
+    silver: pal.silver,
+    balustrade: pal.balustrade,
+    hedge: pal.hedge,
+    planter: pal.planter,
+    deck: pal.deck,
+  }
+
+  const P = cfg.podiumH
+  const full = cfg.full !== false
+  const pw = w * 1.16
+  const pd = d * 1.16
+  const u = P / 16
+  const stoneH = Math.max(0.4, 0.9 * u)
+
+  // ---- 裙房：基座石带 + 玻璃 + 金属挑檐 ----
+  trimAdd(pw + 0.36, stoneH, pd + 0.36, x, baseY + stoneH / 2, z, 0x7b756b)
+  glassAdd(pw, P - stoneH, pd, x, baseY + stoneH + (P - stoneH) / 2, z, C.glassPodium)
+  trimAdd(pw + 0.3, 0.28, pd + 0.3, x, baseY + Math.min(4.6, P * 0.4), z, C.metalDark)
+  trimAdd(pw + 0.5, 0.45, pd + 0.5, x, baseY + P - 0.25, z, C.metal)
+  trimAdd(pw + 0.8, 0.2, pd + 0.8, x, baseY + P + 0.06, z, C.metalLight)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      trimAdd(0.85, P, 0.85, x + sx * (pw / 2 - 0.08), baseY + P / 2, z + sz * (pd / 2 - 0.08), C.metalLight)
+    }
+  }
+  // 南、东两个主立面：柱廊 + 雨篷
+  const colH = 8 * u
+  const canopyY = baseY + colH + 0.25
+  const colW = Math.max(0.32, 0.48 * Math.min(1, u + 0.25))
+  for (const sx of [-1, 1]) {
+    trimAdd(colW, colH, colW, x + sx * (pw * 0.31), baseY + colH / 2, z + pd / 2 + 0.62, C.metalLight)
+  }
+  trimAdd(pw * 0.72, 0.36, 2.5, x, canopyY, z + pd / 2 + 1.15, C.metal)
+  trimAdd(pw * 0.66, 0.12, 2.1, x, canopyY - 0.21, z + pd / 2 + 1.05, 0xffe0ad)
+  for (const sz of [-1, 1]) {
+    trimAdd(colW, colH, colW, x + pw / 2 + 0.62, baseY + colH / 2, z + sz * (pd * 0.31), C.metalLight)
+  }
+  trimAdd(2.5, 0.36, pd * 0.72, x + pw / 2 + 1.15, canopyY, z, C.metal)
+  // 东立面入口门套
+  const doorH = 6.4 * u
+  const doorTop = baseY + 0.9 * u + doorH
+  for (const sz of [-1, 1]) {
+    trimAdd(0.3, doorH, 0.5, x + pw / 2 + 0.14, baseY + 0.9 * u + doorH / 2, z + sz * 1.85, C.metal)
+  }
+  trimAdd(0.32, 0.5, 4.2, x + pw / 2 + 0.14, doorTop + 0.15, z, C.metal)
+
+  // 裙房屋面露台：铺装抬高到挑檐之上，栏板/花池落在铺装上
+  const podiumTop = baseY + P
+  if (full) {
+    trimAdd(pw - 0.2, 0.12, pd - 0.2, x, podiumTop + 0.18, z, C.deck)
+    const railY = podiumTop + 0.68
+    trimAdd(pw - 0.1, 0.86, 0.12, x, railY, z + pd / 2 - 0.18, C.balustrade)
+    trimAdd(0.12, 0.86, pd - 0.1, x + pw / 2 - 0.18, railY, z, C.balustrade)
+    trimAdd(pw - 0.1, 0.86, 0.12, x, railY, z - pd / 2 + 0.18, C.balustrade)
+    trimAdd(0.12, 0.86, pd - 0.1, x - pw / 2 + 0.18, railY, z, C.balustrade)
+    for (const px of [-pw * 0.33, 0, pw * 0.33]) {
+      trimAdd(2.2, 0.36, 0.72, x + px, podiumTop + 0.42, z + pd / 2 - 0.72, C.planter)
+      trimAdd(2.0, 0.36, 0.56, x + px, podiumTop + 0.78, z + pd / 2 - 0.72, C.hedge)
+    }
+    trimAdd(0.72, 0.36, 2.2, x + pw / 2 - 0.72, podiumTop + 0.42, z - pd * 0.3, C.planter)
+    trimAdd(0.56, 0.36, 2.0, x + pw / 2 - 0.72, podiumTop + 0.78, z - pd * 0.3, C.hedge)
+  }
+
+  // ---- 塔身下段：玻璃幕墙 + 竖向装饰翼 ----
+  const tw = w * 0.9
+  const td = d * 0.9
+  const shaftY0 = podiumTop + 0.1
+  const lowerH = cfg.lowerH
+  const yLowerMid = shaftY0 + lowerH / 2
+  glassAdd(tw, lowerH, td, x, yLowerMid, z, C.glass)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      trimAdd(0.7, lowerH, 0.7, x + sx * (tw / 2 - 0.05), yLowerMid, z + sz * (td / 2 - 0.05), C.metalLight)
+    }
+  }
+  const finCount = Math.max(2, Math.min(6, cfg.fins))
+  for (let i = 1; i <= finCount; i += 1) {
+    const frac = -0.5 + i / (finCount + 1)
+    const fx = x + frac * tw
+    const col = i % 2 ? C.metal : C.metalDark
+    trimAdd(0.18, lowerH, 0.28, fx, yLowerMid, z + td / 2 + 0.1, col)
+    trimAdd(0.18, lowerH, 0.28, fx, yLowerMid, z - td / 2 - 0.1, col)
+    const fz = z + frac * td
+    trimAdd(0.28, lowerH, 0.18, x + tw / 2 + 0.1, yLowerMid, fz, col)
+    trimAdd(0.28, lowerH, 0.18, x - tw / 2 - 0.1, yLowerMid, fz, col)
+  }
+  for (const frac of cfg.bands) {
+    trimAdd(tw + 0.26, 0.24, td + 0.26, x, shaftY0 + lowerH * frac, z, C.metal)
+  }
+
+  // ---- 设备层 / 避难层 + 上部退台 ----
+  const mechY0 = shaftY0 + lowerH
+  const mechH = cfg.mechH || 2.2
+  trimAdd(tw + 0.74, 0.32, td + 0.74, x, mechY0 + 0.16, z, C.metalLight)
+  glassAdd(tw + 0.56, mechH, td + 0.56, x, mechY0 + mechH / 2, z, C.glassTop)
+  const mechLayers = cfg.mechBands === 2 ? [-0.6, 0.6] : cfg.mechBands === 4 ? [-0.75, -0.25, 0.25, 0.75] : [-0.6, 0, 0.6]
+  for (const dy of mechLayers) {
+    trimAdd(tw + 0.72, 0.14, td + 0.72, x, mechY0 + mechH / 2 + dy, z, C.metalDark)
+  }
+  trimAdd(tw + 0.9, 0.3, td + 0.9, x, mechY0 + mechH + 0.15, z, C.metalLight)
+
+  const tw2 = tw * 0.82
+  const td2 = td * 0.82
+  const skyY0 = mechY0 + mechH + 0.3
+  const ringW = tw + 0.9
+  const ringD = td + 0.9
+  // 退台露台：铺装高出下层挑檐，避免两层顶面共面
+  trimAdd(ringW - 0.2, 0.12, ringD - 0.2, x, skyY0 + 0.02, z, C.deck)
+  if (full) {
+    const rail2Y = skyY0 + 0.5
+    trimAdd(ringW - 0.1, 0.86, 0.12, x, rail2Y, z + ringD / 2 - 0.18, C.balustrade)
+    trimAdd(ringW - 0.1, 0.86, 0.12, x, rail2Y, z - ringD / 2 + 0.18, C.balustrade)
+    trimAdd(0.12, 0.86, ringD - 0.1, x + ringW / 2 - 0.18, rail2Y, z, C.balustrade)
+    trimAdd(0.12, 0.86, ringD - 0.1, x - ringW / 2 + 0.18, rail2Y, z, C.balustrade)
+    for (const sx of [-1, 1]) {
+      trimAdd(1.9, 0.36, 0.6, x + sx * tw2 * 0.5, skyY0 + 0.26, z + ringD / 2 - 0.62, C.planter)
+      trimAdd(1.7, 0.36, 0.48, x + sx * tw2 * 0.5, skyY0 + 0.62, z + ringD / 2 - 0.62, C.hedge)
+    }
+    trimAdd(1.3, 0.8, 1.0, x - tw2 * 0.34, skyY0 + 0.48, z - ringD / 2 + 0.62, 0x9aa3a8)
+    trimAdd(1.1, 0.2, 0.8, x - tw2 * 0.34, skyY0 + 0.98, z - ringD / 2 + 0.62, 0x5c676d)
+  }
+
+  // ---- 塔身上段：再收一圈 ----
+  const upperH = cfg.upperH
+  const yUpperMid = skyY0 + upperH / 2
+  glassAdd(tw2, upperH, td2, x, yUpperMid, z, C.glass)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      trimAdd(0.56, upperH, 0.56, x + sx * (tw2 / 2 - 0.04), yUpperMid, z + sz * (td2 / 2 - 0.04), C.metalLight)
+    }
+  }
+  const fin2 = Math.max(2, Math.min(5, cfg.fins2))
+  for (let i = 1; i <= fin2; i += 1) {
+    const frac = -0.5 + i / (fin2 + 1)
+    const fx = x + frac * tw2
+    trimAdd(0.16, upperH, 0.24, fx, yUpperMid, z + td2 / 2 + 0.09, C.metal)
+    trimAdd(0.16, upperH, 0.24, fx, yUpperMid, z - td2 / 2 - 0.09, C.metal)
+    const fz = z + frac * td2
+    trimAdd(0.24, upperH, 0.16, x + tw2 / 2 + 0.09, yUpperMid, fz, C.metal)
+    trimAdd(0.24, upperH, 0.16, x - tw2 / 2 - 0.09, yUpperMid, fz, C.metal)
+  }
+  for (const frac of cfg.bands2) {
+    trimAdd(tw2 + 0.2, 0.2, td2 + 0.2, x, skyY0 + upperH * frac, z, C.metal)
+  }
+
+  // ---- 顶部观景 / 设备层 ----
+  const topBandH = cfg.topBandH || 3.4
+  const bandY0 = skyY0 + upperH
+  trimAdd(tw2 + 0.82, 0.34, td2 + 0.82, x, bandY0 + 0.17, z, C.metalLight)
+  glassAdd(tw2 + 0.32, topBandH, td2 + 0.32, x, bandY0 + topBandH / 2, z, C.glassTop)
+  for (const dy of [-topBandH * 0.235, 0, topBandH * 0.235]) {
+    trimAdd(tw2 + 0.42, 0.12, td2 + 0.42, x, bandY0 + topBandH / 2 + dy, z, C.metalDark)
+  }
+  trimAdd(tw2 + 0.95, 0.32, td2 + 0.95, x, bandY0 + topBandH + 0.16, z, C.metal)
+
+  // ---- 塔冠：内退机房 + 通透金属冠片 + 环梁 ----
+  const crownY0 = bandY0 + topBandH + 0.32
+  const cw = tw2 * 0.86
+  const cd = td2 * 0.86
+  const crownH = cfg.crownH
+  const crownTop = crownY0 + crownH
+  const crownStyle = cfg.crownStyle || 'frame'
+  const coreH = crownH * (crownStyle === 'solid' ? 0.72 : 0.6)
+  trimAdd(tw2 * 0.62, coreH, td2 * 0.62, x, crownY0 + coreH / 2, z, C.steelDark)
+  trimAdd(tw2 * 0.68, 0.5, td2 * 0.68, x, crownY0 + coreH + 0.25, z, C.metalDark)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      trimAdd(0.46, crownH, 0.46, x + sx * (cw / 2), crownY0 + crownH / 2, z + sz * (cd / 2), C.metalLight)
+    }
+  }
+  for (const s of [-1, 1]) {
+    trimAdd(0.34, crownH, 0.34, x, crownY0 + crownH / 2, z + s * (cd / 2), C.metal)
+    trimAdd(0.34, crownH, 0.34, x + s * (cw / 2), crownY0 + crownH / 2, z, C.metal)
+  }
+  // 顶环梁：横梁收在纵梁之间，四角不叠面
+  trimAdd(cw + 0.5, 0.42, 0.44, x, crownTop, z + cd / 2, C.silver)
+  trimAdd(cw + 0.5, 0.42, 0.44, x, crownTop, z - cd / 2, C.silver)
+  trimAdd(0.44, 0.42, cd - 0.44, x + cw / 2, crownTop, z, C.silver)
+  trimAdd(0.44, 0.42, cd - 0.44, x - cw / 2, crownTop, z, C.silver)
+  const midRingY = crownY0 + crownH * 0.55
+  trimAdd(cw + 0.2, 0.22, 0.3, x, midRingY, z + cd / 2, C.metal)
+  trimAdd(cw + 0.2, 0.22, 0.3, x, midRingY, z - cd / 2, C.metal)
+  trimAdd(0.3, 0.22, cd - 0.3, x + cw / 2, midRingY, z, C.metal)
+  trimAdd(0.3, 0.22, cd - 0.3, x - cw / 2, midRingY, z, C.metal)
+  if (crownStyle === 'ribbed') {
+    const lowRingY = crownY0 + crownH * 0.28
+    trimAdd(cw + 0.1, 0.18, 0.26, x, lowRingY, z + cd / 2, C.metalDark)
+    trimAdd(cw + 0.1, 0.18, 0.26, x, lowRingY, z - cd / 2, C.metalDark)
+    trimAdd(0.26, 0.18, cd - 0.26, x + cw / 2, lowRingY, z, C.metalDark)
+    trimAdd(0.26, 0.18, cd - 0.26, x - cw / 2, lowRingY, z, C.metalDark)
+  }
+  if (crownStyle === 'solid') {
+    // 实心压顶 + 一圈横向百叶
+    trimAdd(cw + 0.5, 0.24, cd + 0.5, x, crownTop + 0.3, z, C.metalDark)
+    for (const dy of [0.3, 0.52]) {
+      trimAdd(cw - 0.24, 0.1, cd - 0.24, x, crownY0 + crownH * dy, z, C.metal)
+    }
+  }
+
+  // ---- 天线桅杆 / 航空障碍灯 ----
+  const spireH = cfg.spireH || 0
+  if (spireH > 0) {
+    const spireBase = crownStyle === 'solid' ? crownTop + 0.42 : crownY0 + 1.2
+    trimAdd(0.52, spireH, 0.52, x, spireBase + spireH / 2, z, C.silver)
+    const needleH = Math.max(3, spireH * 0.38)
+    trimAdd(0.22, needleH, 0.22, x, spireBase + spireH + needleH / 2, z, C.silver)
+    const arm = 0.9 + spireH * 0.03
+    for (const frac of [0.35, 0.66]) {
+      trimAdd(arm * 2, 0.16, 0.16, x, spireBase + spireH * frac, z, C.silver)
+      trimAdd(0.16, 0.16, arm * 2, x, spireBase + spireH * frac, z, C.silver)
+    }
+    trimAdd(0.9, 0.14, 0.9, x, spireBase + spireH * 0.5, z, C.metal)
+    if (cfg.beacon) glowAdd(0.22, 0.22, 0.22, x, spireBase + spireH + needleH + 0.15, z, 0xff5a3c)
+  } else if (cfg.beacon) {
+    glowAdd(0.22, 0.22, 0.22, x, crownTop + 0.42, z, 0xff5a3c)
+  }
+
+  // 裙房屋面设备
+  if (full) {
+    const eqY = podiumTop + 0.24
+    trimAdd(1.4, 0.85, 1.1, x + pw * 0.36, eqY + 0.425, z - pd * 0.34, 0x9aa3a8)
+    trimAdd(1.2, 0.2, 0.9, x + pw * 0.36, eqY + 0.95, z - pd * 0.34, 0x5c676d)
+  }
+}
+
+// 样本高楼：西北侧地标，用铜金配色的满配方案
+function addLandmarkTower(glassGeos, propGeos, glowGeos, x, z, w, d, baseY) {
+  addMetroTower(glassGeos, propGeos, glowGeos, x, z, w, d, baseY, {
+    podiumH: 16.0,
+    lowerH: 34.0,
+    upperH: 23.8,
+    crownH: 7.6,
+    topBandH: 3.4,
+    mechH: 2.2,
+    spireH: 16,
+    pal: METRO_PALETTES[0],
+    jitter: 1,
+    fins: 5,
+    fins2: 4,
+    bands: [0.34, 0.68],
+    bands2: [0.52],
+    mechBands: 3,
+    crownStyle: 'frame',
+    beacon: false,
+    full: true,
+  })
+}
+
+/* ============================================================
+   近处街区的细化楼栋 + 沿街小店/小摊
+   远处楼群继续用原来的通用生成；这里只在靠近工地的街区启用，
+   按玻璃幕墙 / 办公 / 住宅分成几种不同造型，配件和配色随机，
+   让近处每栋楼、每间铺面都有自己的样子。
+   ============================================================ */
+
+const NEAR_TRIMS = [0xcabfa9, 0xb7a88c, 0x9ea8ae, 0xc7ae84, 0x8b959b, 0xd4c9b0]
+const NEAR_WARM = 0xffd79a
+const NEAR_GLASS = 0xffe6bf
+
+function addNearBuilding(officeGeos, homeGeos, glassGeos, propGeos, glowGeos, x, z, w, d, h, color, glass, office, baseY, rng, toward) {
+  const floorH = 3.4
+  const floors = Math.max(4, Math.min(22, Math.round(h / floorH)))
+  const H = floors * floorH
+  const trim = pick(rng, NEAR_TRIMS)
+  const trimDark = new THREE.Color(trim).multiplyScalar(0.62)
+  const trimLight = new THREE.Color(trim).lerp(new THREE.Color(0xffffff), 0.28)
+  const style = glass
+    ? rng() < 0.55 ? 'curtain' : 'lantern'
+    : office
+      ? rng() < 0.5 ? 'deco' : 'frame'
+      : rng() < 0.58 ? 'balcony' : 'terrace'
+
+  const boxTo = (geos, bw, bh, bd, cx, cy, cz, col, rotX = 0, rotZ = 0) => {
+    const g = new THREE.BoxGeometry(bw, bh, bd)
+    if (rotX) g.rotateX(rotX)
+    if (rotZ) g.rotateZ(rotZ)
+    g.translate(cx, cy, cz)
+    paint(g, col)
+    geos.push(g)
+    return g
+  }
+  const box = (bw, bh, bd, cx, cy, cz, col) => boxTo(propGeos, bw, bh, bd, cx, cy, cz, col)
+  const glow = (bw, bh, bd, cx, cy, cz, col) => boxTo(glowGeos, bw, bh, bd, cx, cy, cz, col)
+  const cyl = (rTop, rBot, ch, cx, cy, cz, col, seg = 8, geos = propGeos) => {
+    const g = new THREE.CylinderGeometry(rTop, rBot, ch, seg)
+    g.translate(cx, cy, cz)
+    paint(g, col)
+    geos.push(g)
+    return g
+  }
+
+  // 朝向街区内部小路/街面的主入口
+  const face = toward && (toward.x || toward.z) ? toward : { x: 0, z: 1 }
+  const fx = face.x
+  const fz = face.z
+
+  /* ---------------- 玻璃幕墙系：现代商办楼 ---------------- */
+  if (style === 'curtain' || style === 'lantern') {
+    const tierSpecs = floors >= 12
+      ? [
+          { y0: 0, fl: Math.round(floors * 0.58), sc: 1 },
+          { y0: Math.round(floors * 0.58), fl: floors - Math.round(floors * 0.58), sc: 0.82 },
+        ]
+      : floors >= 7
+        ? [{ y0: 0, fl: floors - 1, sc: 1 }, { y0: floors - 1, fl: 1, sc: 0.86 }]
+        : [{ y0: 0, fl: floors, sc: 1 }]
+
+    let topY = baseY
+    let topW = w
+    let topD = d
+    for (let ti = 0; ti < tierSpecs.length; ti += 1) {
+      const sp = tierSpecs[ti]
+      const bw = w * sp.sc
+      const bd = d * sp.sc
+      const bh = sp.fl * floorH
+      const y0 = baseY + sp.y0 * floorH
+      const midY = y0 + bh / 2
+      const shell = color.clone().multiplyScalar(ti === 0 ? 0.94 : 1.03)
+      const body = facadeBox(bw, bh, bd, 3.2, 3.4)
+      body.translate(x, midY, z)
+      paint(body, shell)
+      glassGeos.push(body)
+      // 四角金属护角
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          box(0.34, bh, 0.34, x + sx * (bw / 2 - 0.03), midY, z + sz * (bd / 2 - 0.03), ti === 0 ? trim : trimLight)
+        }
+      }
+      // 竖向装饰翼
+      const finCount = Math.max(2, Math.min(4, Math.round(bw / 4.2)))
+      for (let i = 1; i <= finCount; i += 1) {
+        const fr = -0.5 + i / (finCount + 1)
+        box(0.13, bh, 0.2, x + fr * bw, midY, z + bd / 2 + 0.06, trim)
+        box(0.13, bh, 0.2, x + fr * bw, midY, z - bd / 2 - 0.06, trim)
+        box(0.2, bh, 0.13, x + bw / 2 + 0.06, midY, z + fr * bd, trim)
+        box(0.2, bh, 0.13, x - bw / 2 - 0.06, midY, z + fr * bd, trim)
+      }
+      // 层间腰线 / 顶部挑檐（檐口顶面抬高 0.16，避开与楼体顶面共面造成的深度闪烁）
+      if (ti === 0 && floors >= 7) {
+        box(bw + 0.18, 0.2, bd + 0.18, x, y0 + bh * 0.5, z, trimDark)
+      }
+      box(bw + 0.36, 0.26, bd + 0.36, x, y0 + bh + 0.03, z, trim)
+      // 退台处加一圈玻璃栏板和绿植
+      if (ti < tierSpecs.length - 1) {
+        const next = tierSpecs[ti + 1]
+        const nw = w * next.sc
+        const nd = d * next.sc
+        box(bw + 0.4, 0.16, bd + 0.4, x, y0 + bh + 0.24, z, 0x7e7970)
+        for (const s of [-1, 1]) {
+          box(bw + 0.15, 0.72, 0.1, x, y0 + bh + 0.72, z + s * (bd / 2 + 0.05), 0xa9c7d6)
+          box(0.1, 0.72, bd + 0.15, x + s * (bw / 2 + 0.05), y0 + bh + 0.72, z, 0xa9c7d6)
+          const sx2 = s * (bw / 2 - 0.65)
+          box(1.1, 0.26, 0.38, x + sx2, y0 + bh + 0.45, z + bd / 2 - 0.35, 0x4f7a3c)
+        }
+        box(nw + 0.12, 0.18, nd + 0.12, x, y0 + bh + 0.5, z, trimDark)
+      }
+      topY = y0 + bh + 0.16
+      topW = bw
+      topD = bd
+    }
+
+    // 底层大堂雨篷 + 暖色门厅
+    const cy = baseY + 3.35
+    if (Math.abs(fz) > 0) {
+      const zf = z + Math.sign(fz) * (d / 2 + 0.92)
+      box(w * 0.52, 0.28, 1.85, x, cy, zf, trim)
+      glow(w * 0.46, 0.1, 1.45, x, cy - 0.19, zf, NEAR_WARM)
+      for (const s of [-1, 1]) box(0.26, 3.1, 0.26, x + s * w * 0.22, baseY + 1.55, zf + Math.sign(fz) * 0.55, trim)
+      glow(w * 0.36, 1.9, 0.08, x, baseY + 1.45, z + Math.sign(fz) * (d / 2 + 0.045), NEAR_GLASS)
+    } else if (Math.abs(fx) > 0) {
+      const xf = x + Math.sign(fx) * (w / 2 + 0.92)
+      box(1.85, 0.28, d * 0.52, xf, cy, z, trim)
+      for (const s of [-1, 1]) box(0.26, 3.1, 0.26, xf + Math.sign(fx) * 0.55, baseY + 1.55, z + s * d * 0.22, trim)
+      glow(0.08, 1.9, d * 0.36, x + Math.sign(fx) * (w / 2 + 0.045), baseY + 1.45, z, NEAR_GLASS)
+    }
+
+    // 屋顶：女儿墙 + 设备 + 屋顶花园/桅杆
+    // 四角不叠面，避免压顶角部共面闪烁
+    box(topW + 0.2, 0.42, 0.2, x, topY + 0.21, z + topD / 2 - 0.1, trim)
+    box(topW + 0.2, 0.42, 0.2, x, topY + 0.21, z - topD / 2 + 0.1, trim)
+    box(0.2, 0.42, topD - 0.4, x + topW / 2 - 0.1, topY + 0.21, z, trim)
+    box(0.2, 0.42, topD - 0.4, x - topW / 2 + 0.1, topY + 0.21, z, trim)
+    if (style === 'lantern') {
+      const ch = 3.4
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) box(0.24, ch, 0.24, x + sx * (topW * 0.44), topY + ch / 2, z + sz * (topD * 0.44), trimLight)
+      }
+      box(topW * 0.92, 0.24, 0.26, x, topY + ch, z + topD * 0.44, trimLight)
+      box(topW * 0.92, 0.24, 0.26, x, topY + ch, z - topD * 0.44, trimLight)
+      box(0.26, 0.24, topD * 0.84, x + topW * 0.44, topY + ch, z, trimLight)
+      box(0.26, 0.24, topD * 0.84, x - topW * 0.44, topY + ch, z, trimLight)
+      box(topW * 0.5, 2.2, topD * 0.5, x, topY + 1.1, z, trimDark)
+      box(0.12, 3.2, 0.12, x, topY + ch + 1.6, z, 0xd6dde1)
+      glow(0.16, 0.16, 0.16, x, topY + ch + 3.25, z, 0xff5a3c)
+    } else {
+      box(topW * 0.42, 1.5, topD * 0.4, x - topW * 0.12, topY + 0.75, z - topD * 0.08, trimLight)
+      box(topW * 0.32, 0.16, topD * 0.32, x - topW * 0.12, topY + 1.58, z - topD * 0.08, trimDark)
+      // 屋顶小花园：围栏 + 绿篱 + 小乔木
+      box(topW * 0.34, 0.3, 0.34, x + topW * 0.24, topY + 0.15, z + topD / 2 - 0.55, 0x7c756a)
+      box(topW * 0.34, 0.3, 0.34, x + topW * 0.24, topY + 0.45, z + topD / 2 - 0.55, 0x4f7a3c)
+      cyl(0.045, 0.06, 1.5, x + topW * 0.24, topY + 1.35, z + topD / 2 - 0.55, 0x6b5a44, 6)
+      cyl(0.6, 0.38, 1.1, x + topW * 0.24, topY + 2.25, z + topD / 2 - 0.55, 0x4f7a3c, 7)
+      glow(0.14, 0.14, 0.14, x - topW * 0.42, topY + 1.05, z + topD * 0.42, 0xff5a3c)
+      box(topW * 0.24, 0.9, 1.0, x + topW * 0.26, topY + 0.45, z - topD * 0.24, 0x9aa3a8)
+    }
+    return
+  }
+
+  /* ---------------- 办公/公建系：石材/涂料立面 ---------------- */
+  if (style === 'deco' || style === 'frame') {
+    const hasTier = floors >= 8
+    const lowerFloors = hasTier ? floors - 2 : floors
+    const lowerH = lowerFloors * floorH
+    const shell = color.clone().multiplyScalar(0.95)
+    const body = facadeBox(w, lowerH, d, 3.2, 3.4)
+    body.translate(x, baseY + lowerH / 2, z)
+    paint(body, shell)
+    officeGeos.push(body)
+
+    // 基座石带 + 转角壁柱
+    box(w + 0.16, 0.85, d + 0.16, x, baseY + 0.425, z, new THREE.Color(trim).multiplyScalar(0.72))
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) box(0.55, lowerH, 0.55, x + sx * (w / 2 - 0.02), baseY + lowerH / 2, z + sz * (d / 2 - 0.02), trim)
+    }
+    // 竖肋：两面各 3 道，四层以下更密
+    const ribs = Math.max(2, Math.min(4, Math.round(w / 4.4)))
+    for (let i = 1; i <= ribs; i += 1) {
+      const fr = -0.5 + i / (ribs + 1)
+      box(0.3, lowerH, 0.18, x + fr * w, baseY + lowerH / 2, z + d / 2 + 0.07, trim)
+      box(0.18, lowerH, 0.3, x + w / 2 + 0.07, baseY + lowerH / 2, z + fr * d, trim)
+      if (rng() < 0.6) box(0.3, lowerH, 0.18, x + fr * w, baseY + lowerH / 2, z - d / 2 - 0.07, trim)
+    }
+    // 腰线、顶檐（檐口比楼体顶面高出一截，避免共面深度闪烁）
+    box(w + 0.22, 0.24, d + 0.22, x, baseY + lowerH * 0.5, z, trimDark)
+    box(w + 0.4, 0.34, d + 0.4, x, baseY + lowerH + 0.02, z, trim)
+
+    // 底部入口：门套 + 雨篷 + 暖光
+    const cy = baseY + 3.25
+    if (Math.abs(fz) > 0) {
+      const s = Math.sign(fz)
+      const zf = z + s * (d / 2 + 0.88)
+      box(w * 0.46, 0.26, 1.7, x, cy, zf, trim)
+      for (const side of [-1, 1]) box(0.26, 2.9, 0.26, x + side * w * 0.2, baseY + 1.45, zf + s * 0.5, trimLight)
+      box(w * 0.28, 2.5, 0.12, x, baseY + 1.3, z + s * (d / 2 + 0.06), trimDark)
+      glow(w * 0.18, 1.75, 0.08, x, baseY + 1.45, z + s * (d / 2 + 0.03), NEAR_GLASS)
+    } else if (Math.abs(fx) > 0) {
+      const s = Math.sign(fx)
+      const xf = x + s * (w / 2 + 0.88)
+      box(1.7, 0.26, d * 0.46, xf, cy, z, trim)
+      for (const side of [-1, 1]) box(0.26, 2.9, 0.26, xf + s * 0.5, baseY + 1.45, z + side * d * 0.2, trimLight)
+      box(0.12, 2.5, d * 0.28, x + s * (w / 2 + 0.06), baseY + 1.3, z, trimDark)
+      glow(0.08, 1.75, d * 0.18, x + s * (w / 2 + 0.03), baseY + 1.45, z, NEAR_GLASS)
+    }
+    // 沿街几扇亮着暖光的窗，别让立面太死
+    const litN = 1 + Math.floor(rng() * 2)
+    for (let i = 0; i < litN; i += 1) {
+      const fl = 1 + Math.floor(rng() * Math.max(1, lowerFloors - 1))
+      const u = (rng() - 0.5) * (w * 0.55)
+      glow(1.4, 1.35, 0.08, x + u, baseY + fl * floorH + 1.7, z + d / 2 + 0.05, NEAR_GLASS)
+    }
+
+    // 顶部收分 / 塔冠
+    let topY = baseY + lowerH
+    let topW = w
+    let topD = d
+    if (hasTier) {
+      const tw = w * 0.8
+      const td = d * 0.8
+      const th = 2 * floorH
+      const y0 = baseY + lowerH
+      const up = facadeBox(tw, th, td, 3.2, 3.4)
+      up.translate(x, y0 + th / 2, z)
+      paint(up, shell.clone().multiplyScalar(1.04))
+      officeGeos.push(up)
+      // 退台露台
+      box(w + 0.14, 0.16, d + 0.14, x, y0 + 0.25, z, 0x7d7970)
+      for (const s of [-1, 1]) {
+        box(w * 0.92, 0.62, 0.1, x, y0 + 0.66, z + s * (d / 2 - 0.2), 0xa9c7d6)
+        box(0.1, 0.62, d * 0.92, x + s * (w / 2 - 0.2), y0 + 0.66, z, 0xa9c7d6)
+      }
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) box(0.46, th, 0.46, x + sx * (tw / 2 - 0.02), y0 + th / 2, z + sz * (td / 2 - 0.02), trimLight)
+      }
+      box(tw + 0.34, 0.3, td + 0.34, x, y0 + th + 0.02, z, trim)
+      topY = y0 + th + 0.17
+      topW = tw
+      topD = td
+    } else {
+      box(w + 0.42, 0.32, d + 0.42, x, baseY + lowerH + 0.01, z, trimLight)
+      topY = baseY + lowerH + 0.17
+    }
+
+    // 屋顶：女儿墙、设备间、招牌架或水箱（角部不叠面）
+    box(topW + 0.2, 0.5, 0.2, x, topY + 0.25, z + topD / 2 - 0.1, trimLight)
+    box(topW + 0.2, 0.5, 0.2, x, topY + 0.25, z - topD / 2 + 0.1, trimLight)
+    box(0.2, 0.5, topD - 0.4, x + topW / 2 - 0.1, topY + 0.25, z, trimLight)
+    box(0.2, 0.5, topD - 0.4, x - topW / 2 + 0.1, topY + 0.25, z, trimLight)
+    if (style === 'deco') {
+      // 退台式小塔冠 + 尖顶
+      box(topW * 0.46, 1.5, topD * 0.46, x, topY + 0.75, z, shell.clone().multiplyScalar(0.9))
+      box(topW * 0.5, 0.22, topD * 0.5, x, topY + 1.61, z, trim)
+      box(0.2, 2.2, 0.2, x, topY + 2.72, z, 0xd6dde1)
+      glow(0.14, 0.14, 0.14, x, topY + 3.9, z, 0xff5a3c)
+    } else {
+      // 屋顶广告牌架 + 水箱
+      for (const s of [-1, 1]) box(0.14, 2.4, 0.14, x + s * topW * 0.3, topY + 1.2, z - topD * 0.28, trimDark)
+      box(topW * 0.74, 1.5, 0.16, x, topY + 2.35, z - topD * 0.28, pick(rng, SHOP_SIGN))
+      glow(topW * 0.62, 0.14, 0.06, x, topY + 2.35, z - topD * 0.28 + 0.1, NEAR_WARM)
+      box(1.1, 0.9, 1.1, x - topW * 0.28, topY + 0.45, z + topD * 0.24, 0xb6bec2)
+      cyl(0.68, 0.68, 0.95, x + topW * 0.26, topY + 0.475, z + topD * 0.22, 0xc8cfd2, 8)
+      box(0.12, 0.5, 0.12, x + topW * 0.26, topY + 0.25, z + topD * 0.22, 0x5b646a)
+      box(1.4, 0.24, 0.34, x + topW * 0.02, topY + 0.12, z + topD * 0.3, 0x4f7a3c)
+    }
+    return
+  }
+
+  /* ---------------- 住宅/公寓系：阳台、空调机、屋顶生活 ---------------- */
+  const baseCols = [0xbd6a4c, 0x4f7b86, 0x7c8a5a, 0x9a7b58, 0x5a6f8f, 0xb0893f, 0x8b5a6e]
+  const detail = pick(rng, baseCols)
+  const shell = color.clone().multiplyScalar(0.96)
+  const body = facadeBox(w, H, d, 3.2, 3.4)
+  body.translate(x, baseY + H / 2, z)
+  paint(body, shell)
+  homeGeos.push(body)
+
+  // 底层基座 + 沿街暖窗 + 小门户
+  box(w + 0.12, 0.7, d + 0.12, x, baseY + 0.35, z, new THREE.Color(trim).multiplyScalar(0.7))
+  const shopN = Math.max(2, Math.round(w / 3.4))
+  for (let i = 0; i < shopN; i += 1) {
+    const u = -w / 2 + (i + 0.5) * (w / shopN)
+    if (rng() < 0.55) {
+      glow(1.5, 1.35, 0.07, x + u, baseY + 1.55, z + d / 2 + 0.04, pick(rng, [0xffd79a, 0xffe9c4, 0xffc68a]))
+      box(1.8, 0.16, 0.7, x + u, baseY + 2.72, z + d / 2 + 0.32, pick(rng, SHOP_AWNING))
+    }
+  }
+  // 入户门套
+  if (Math.abs(fz) > 0) {
+    const s = Math.sign(fz)
+    box(0.26, 2.7, 0.3, x - 0.85, baseY + 1.35, z + s * (d / 2 + 0.12), trim)
+    box(0.26, 2.7, 0.3, x + 0.85, baseY + 1.35, z + s * (d / 2 + 0.12), trim)
+    box(2.3, 0.28, 0.9, x, baseY + 2.82, z + s * (d / 2 + 0.42), trim)
+    glow(1.2, 2.0, 0.06, x, baseY + 1.25, z + s * (d / 2 + 0.04), 0xffe4b8)
+  } else if (Math.abs(fx) > 0) {
+    const s = Math.sign(fx)
+    box(0.3, 2.7, 0.26, x + s * (w / 2 + 0.12), baseY + 1.35, z - 0.85, trim)
+    box(0.3, 2.7, 0.26, x + s * (w / 2 + 0.12), baseY + 1.35, z + 0.85, trim)
+    box(0.9, 0.28, 2.3, x + s * (w / 2 + 0.42), baseY + 2.82, z, trim)
+    glow(0.06, 2.0, 1.2, x + s * (w / 2 + 0.04), baseY + 1.25, z, 0xffe4b8)
+  }
+
+  // 南、东两面：层层挑出的阳台 + 玻璃栏板 + 花池/空调外机
+  const balFloors = Math.min(floors - 1, 10)
+  const baysS = Math.max(1, Math.round(w / 3.8))
+  const baysE = Math.max(1, Math.round(d / 3.8))
+  for (let f = 1; f <= balFloors; f += 1) {
+    const y = baseY + f * floorH
+    // 南面（+Z）阳台与花池
+    for (let b = 0; b < baysS; b += 1) {
+      if (rng() < 0.2) continue
+      const u = -w / 2 + (b + 0.5) * (w / baysS)
+      const bw = (w / baysS) * 0.72
+      box(bw, 0.14, 0.62, x + u, y + 0.1, z + d / 2 + 0.28, 0xd8d3c8)
+      box(bw, 0.74, 0.09, x + u, y + 0.54, z + d / 2 + 0.56, 0xa9c7d6)
+      box(bw * 0.34, 0.74, 0.12, x + u - bw * 0.33, y + 0.54, z + d / 2 + 0.3, detail)
+      if (rng() < 0.4) box(bw * 0.5, 0.24, 0.28, x + u + bw * 0.1, y + 0.3, z + d / 2 + 0.58, 0x4f7a3c)
+      if (rng() < 0.32) box(0.55, 0.42, 0.34, x + u + bw * 0.3, y + 0.62, z + d / 2 + 0.37, 0xaab0af)
+    }
+    // 东面（+X）阳台
+    for (let b = 0; b < baysE; b += 1) {
+      if (rng() < 0.28) continue
+      const u = -d / 2 + (b + 0.5) * (d / baysE)
+      const bw = (d / baysE) * 0.68
+      box(0.62, 0.14, bw, x + w / 2 + 0.28, y + 0.1, z + u, 0xd8d3c8)
+      box(0.09, 0.74, bw, x + w / 2 + 0.56, y + 0.54, z + u, 0xa9c7d6)
+      box(0.12, 0.74, bw * 0.32, x + w / 2 + 0.3, y + 0.54, z + u + bw * 0.33, detail)
+      if (rng() < 0.4) box(0.28, 0.24, bw * 0.46, x + w / 2 + 0.58, y + 0.3, z + u - bw * 0.12, 0x4f7a3c)
+    }
+    // 每两层在墙面上挂几台空调外机
+    if (f % 2 === 0) {
+      const acu = (rng() - 0.5) * w * 0.6
+      box(0.58, 0.42, 0.32, x + acu, y + 1.4, z + d / 2 + 0.16, 0xb4b9b7)
+      box(0.34, 0.24, 0.26, x + w / 2 + 0.13, y + 1.5, z + (rng() - 0.5) * d * 0.5, 0xb4b9b7)
+    }
+  }
+  // 高层部分用简洁的横向阳台带，避免太高时零件过多
+  for (let f = balFloors + 1; f < floors; f += 1) {
+    if (f % 2 === 0) continue
+    const y = baseY + f * floorH
+    box(w * 0.72, 0.14, 0.48, x, y + 0.1, z + d / 2 + 0.22, 0xd8d3c8)
+    box(w * 0.72, 0.16, 0.1, x, y + 0.62, z + d / 2 + 0.45, 0xa9c7d6)
+    box(0.48, 0.14, d * 0.72, x + w / 2 + 0.22, y + 0.1, z, 0xd8d3c8)
+  }
+
+  // 屋顶：女儿墙 + 楼梯间 + 水箱 + 太阳能板 + 晾衣架 + 小菜园（随机组合）
+  const top = baseY + H
+  box(w + 0.18, 0.46, 0.2, x, top + 0.23, z + d / 2 - 0.1, 0xcfc8b8)
+  box(w + 0.18, 0.46, 0.2, x, top + 0.23, z - d / 2 + 0.1, 0xcfc8b8)
+  box(0.2, 0.46, d - 0.4, x + w / 2 - 0.1, top + 0.23, z, 0xcfc8b8)
+  box(0.2, 0.46, d - 0.4, x - w / 2 + 0.1, top + 0.23, z, 0xcfc8b8)
+  // 楼梯间 / 电梯机房
+  box(w * 0.34, 2.1, d * 0.3, x - w * 0.2, top + 1.05, z - d * 0.18, new THREE.Color(trim).multiplyScalar(0.88))
+  box(w * 0.34 + 0.3, 0.2, d * 0.3 + 0.3, x - w * 0.2, top + 2.18, z - d * 0.18, trim)
+  if (rng() < 0.7) {
+    // 不锈钢水箱
+    cyl(0.62, 0.62, 0.95, x + w * 0.24, top + 0.88, z - d * 0.22, 0xc9d0d3, 8)
+    box(1.3, 0.38, 1.1, x + w * 0.24, top + 0.21, z - d * 0.22, 0x8d9497)
+  }
+  if (rng() < 0.72) {
+    // 太阳能热水器板
+    for (let i = 0; i < 2; i += 1) {
+      boxTo(propGeos, 0.9, 0.07, 1.7, x + w * 0.18 + i * 1.05, top + 0.72, z + d * 0.2, 0x2f4c66, -0.42)
+      box(0.08, 0.6, 0.08, x + w * 0.18 + i * 1.05, top + 0.48, z + d * 0.2 + 0.5, 0x6d7478)
+    }
+  }
+  if (rng() < 0.55) {
+    // 晾衣架：两根杆 + 几件小衣服，很有点住户味道
+    const cx = x - w * 0.06
+    const cz = z + d * 0.26
+    box(2.3, 0.06, 0.06, cx, top + 1.5, cz - 0.3, 0x8c9498)
+    box(2.3, 0.06, 0.06, cx, top + 1.5, cz + 0.3, 0x8c9498)
+    for (const s of [-1, 1]) box(0.07, 1.5, 0.07, cx + s * 1.05, top + 0.75, cz, 0x8c9498)
+    for (let i = 0; i < 4; i += 1) {
+      const col = pick(rng, [0xd96a5a, 0x5a86b0, 0xe0c26b, 0xf2ede2, 0x77a08a])
+      box(0.34, 0.52, 0.04, cx - 0.75 + i * 0.5, top + 1.18, cz + (i % 2 ? 0.3 : -0.3), col)
+    }
+  }
+  if (rng() < 0.6) {
+    // 屋顶小菜园/花架
+    const gx = x + w * 0.06
+    const gz = z + d * 0.28
+    box(1.8, 0.3, 0.55, gx, top + 0.32, gz, 0x7e7568)
+    for (let i = 0; i < 3; i += 1) box(0.45, 0.34, 0.42, gx - 0.58 + i * 0.58, top + 0.62, gz, pick(rng, [0x4f7a3c, 0x5f8c46, 0xd06a5a]))
+    for (const s of [-1, 1]) box(0.07, 1.5, 0.07, gx + s * 0.82, top + 1.15, gz, 0x846b4c)
+    box(1.8, 0.07, 0.07, gx, top + 1.92, gz, 0x846b4c)
+    for (let i = 0; i < 4; i += 1) box(0.06, 0.06, 1.2, gx - 0.7 + i * 0.47, top + 2.0, gz, 0x846b4c)
+  }
+}
+
 // 楼门：两侧墙垛先挑出来，门板退到墙里边，上加雨篷、下设台阶，靠阴影出立体感
 function addEntrance(propGeos, x, z, w, d, dx, dz, h) {
   const faceX = dx !== 0
@@ -1547,7 +2330,7 @@ function addShopRoof(geos, x, z, w, d, top, rng) {
     wall.translate(x + sx * (w / 2 - t / 2), top + h / 2, z)
     paint(wall, wallCol)
     geos.push(wall)
-    const cap = plainBox(t + 0.13, 0.08, len)
+    const cap = plainBox(t + 0.13, 0.08, len - 0.18)
     cap.translate(x + sx * (w / 2 - t / 2), top + h + 0.04, z)
     paint(cap, capCol)
     geos.push(cap)
@@ -1594,7 +2377,22 @@ function addShopRoof(geos, x, z, w, d, top, rng) {
   }
 }
 
-function addStreetFronts(b, geos, propGeos, colliders, rng) {
+const NEAR_SHOP_KEYS = ['noodle', 'bbq', 'fruit', 'cafe', 'convenience', 'hardware', 'pharmacy', 'barber', 'flower', 'bakery', 'repair']
+const NEAR_SHOPS = {
+  noodle: { h: [4.4, 6.2], wall: 0xd7c1a0, sign: 0xb43a2c, awn: 0xb84332, trim: 0xe0b25a },
+  bbq: { h: [4.2, 5.6], wall: 0x5a4a3e, sign: 0xd8842c, awn: 0x8f3a2c, trim: 0xffc46a },
+  fruit: { h: [4.3, 5.7], wall: 0xcfd4b4, sign: 0x3f8a4f, awn: 0x4f9a5a, trim: 0xe2a93f },
+  cafe: { h: [4.8, 6.6], wall: 0xe4d8c7, sign: 0x6a4b3a, awn: 0xc9a27b, trim: 0x8b6a4c },
+  convenience: { h: [4.4, 6.0], wall: 0xe8e3d6, sign: 0x2f7f6f, awn: 0x2f7f6f, trim: 0x3aa08b },
+  hardware: { h: [4.2, 5.8], wall: 0xbfb8a8, sign: 0xb07a24, awn: 0x556b7a, trim: 0x9c8c6a },
+  pharmacy: { h: [4.5, 6.2], wall: 0xe9eee9, sign: 0x2f7f4f, awn: 0x3f9460, trim: 0xd8e2d8 },
+  barber: { h: [4.2, 5.6], wall: 0xe0dcd2, sign: 0x2f5f8f, awn: 0x355f8f, trim: 0xc94a4a },
+  flower: { h: [4.2, 5.4], wall: 0xe6dccb, sign: 0x9a5a7a, awn: 0x7a9a6a, trim: 0xd9b0b8 },
+  bakery: { h: [4.4, 6.0], wall: 0xe6d3b5, sign: 0xb8742f, awn: 0xd9a64a, trim: 0xffd9a1 },
+  repair: { h: [4.2, 5.4], wall: 0xc9c6bd, sign: 0x2f5a8a, awn: 0x4a6a8a, trim: 0x7f8e9a },
+}
+
+function addStreetFronts(b, geos, propGeos, colliders, rng, near = false, glowGeos = null) {
   const depth = SHOP_DEPTH
   // 人行道上再退 0.6，雨棚能探到人行道上空又不压住路牙
   const mid = SHOP_MID
@@ -1622,20 +2420,42 @@ function addStreetFronts(b, geos, propGeos, colliders, rng) {
 
       // 一间挨一间排满，最后一间按剩下的长度拉宽，墙贴墙不留缝
       while (end - t > 0.4) {
-        let w = Math.min(4.2 + rng() * 4.6, end - t)
+        let w = Math.min(near ? 4.4 + rng() * 3.8 : 4.2 + rng() * 4.6, end - t)
         if (end - t - w < 2.4) w = end - t
 
-        const r = rng()
-        const market = r < 0.18 // 便利店
-        const restaurant = !market && r < 0.42 // 餐馆
-        const h = restaurant ? 7.2 + rng() * 1.8 : 4.3 + rng() * 3.2
+        let theme = null
+        let market = false
+        let restaurant = false
+        let h
+        let bodyColor
+        let signColor
+        let awningColor
+        if (near) {
+          // 近处街区：按不同业态做不同门脸，便利店、面馆、烧烤、水果、咖啡、五金、药店、理发、花店、烘焙、维修
+          theme = pick(rng, NEAR_SHOP_KEYS)
+          const th = NEAR_SHOPS[theme]
+          market = theme === 'convenience' || theme === 'pharmacy'
+          restaurant = theme === 'noodle' || theme === 'bbq' || theme === 'cafe' || theme === 'bakery'
+          h = th.h[0] + rng() * (th.h[1] - th.h[0])
+          bodyColor = new THREE.Color(th.wall).multiplyScalar(0.93 + rng() * 0.14)
+          signColor = th.sign
+          awningColor = th.awn
+        } else {
+          const r = rng()
+          market = r < 0.18 // 便利店
+          restaurant = !market && r < 0.42 // 餐馆
+          h = restaurant ? 7.2 + rng() * 1.8 : 4.3 + rng() * 3.2
+          bodyColor = pick(rng, SHOP_WALL)
+          signColor = pick(rng, SHOP_SIGN)
+          awningColor = pick(rng, SHOP_AWNING)
+        }
 
         const cx = along ? t + w / 2 : row.line - row.face * mid
         const cz = along ? row.line - row.face * mid : t + w / 2
 
         const body = facadeBox(along ? w : depth, h, along ? depth : w, 3.2, 3.4)
         body.translate(cx, PAD_Y + h / 2, cz)
-        paint(body, pick(rng, SHOP_WALL))
+        paint(body, bodyColor)
         geos.push(body)
         addShopRoof(geos, cx, cz, along ? w : depth, along ? depth : w, PAD_Y + h, rng)
 
@@ -1648,7 +2468,7 @@ function addStreetFronts(b, geos, propGeos, colliders, rng) {
           PAD_Y + h - (restaurant ? 1.4 : 1.05),
           cz + oz * (depth / 2 + 0.12)
         )
-        paint(sign, pick(rng, SHOP_SIGN))
+        paint(sign, signColor)
         propGeos.push(sign)
 
         // 雨棚
@@ -1658,7 +2478,7 @@ function addStreetFronts(b, geos, propGeos, colliders, rng) {
           PAD_Y + 3.05,
           cz + oz * (depth / 2 + 0.55)
         )
-        paint(awning, pick(rng, SHOP_AWNING))
+        paint(awning, awningColor)
         propGeos.push(awning)
 
         // 便利店一层整面玻璃
@@ -1671,6 +2491,12 @@ function addStreetFronts(b, geos, propGeos, colliders, rng) {
           )
           paint(glass, 0x3b4d5a)
           propGeos.push(glass)
+        }
+
+        if (near && theme && glowGeos) {
+          decorateNearShop(theme, {
+            propGeos, glowGeos, along, ox, oz, cx, cz, w, depth, h, rng,
+          })
         }
 
         b.foot.push({
@@ -1720,6 +2546,320 @@ function addStreetFronts(b, geos, propGeos, colliders, rng) {
       b.foot.push({ x: cx, z: cz, hw: depth / 2 + 1.2, hd: depth / 2 + 1.2 })
       colliders.push({ x: cx, z: cz, hw: depth / 2, hd: depth / 2 })
     }
+  }
+}
+
+// 近处街区的铺面门脸细化：按业态给不同的门头、雨棚、外摆和暖光，别千篇一律
+function decorateNearShop(theme, { propGeos, glowGeos, along, ox, oz, cx, cz, w, depth, h, rng }) {
+  const th = NEAR_SHOPS[theme] || NEAR_SHOPS.noodle
+  const fx0 = cx + ox * depth / 2
+  const fz0 = cz + oz * depth / 2
+  const put = (du, dh, dv, u, v, y, col, glow = false) => {
+    const g = new THREE.BoxGeometry(along ? du : dv, dh, along ? dv : du)
+    g.translate(fx0 + (along ? u : ox * v), PAD_Y + y, fz0 + (along ? oz * v : u))
+    paint(g, col)
+    ;(glow ? glowGeos : propGeos).push(g)
+    return g
+  }
+  const cyl = (rTop, rBot, ch, u, v, y, col, glow = false, seg = 8) => {
+    const g = new THREE.CylinderGeometry(rTop, rBot, ch, seg)
+    g.translate(fx0 + (along ? u : ox * v), PAD_Y + y, fz0 + (along ? oz * v : u))
+    paint(g, col)
+    ;(glow ? glowGeos : propGeos).push(g)
+    return g
+  }
+
+  // 通用：亮着灯的一层橱窗、深色门框、雨棚下的彩条与垂边
+  put(w * 0.48, 1.35, 0.06, -w * 0.06, 0.05, 1.58, 0xffe2b4, true)
+  put(0.92, 2.25, 0.1, w * 0.31, 0.05, 1.12, 0x3c332b)
+  put(w * 0.9, 0.22, 0.07, 0, 1.12, 2.92, th.sign)
+  put(w * 0.9, 0.035, 0.2, 0, 0.38, 3.14, 0xf4eedf)
+  put(w * 0.9, 0.035, 0.2, 0, 0.84, 3.14, 0xf4eedf)
+  // 屋顶设备与一点绿
+  put(1.0, 0.5, 0.75, -w * 0.24, -depth * 0.22, h + 0.28, 0x9aa3a8)
+  put(0.86, 0.16, 0.62, -w * 0.24, -depth * 0.22, h + 0.61, 0x5c676d)
+  put(1.1, 0.26, 0.42, w * 0.2, -depth * 0.18, h + 0.44, 0x7b7468)
+  put(0.96, 0.26, 0.3, w * 0.2, -depth * 0.18, h + 0.7, 0x4f7a3c)
+
+  const L = w * 0.34
+  if (theme === 'noodle') {
+    // 小方桌 + 塑料凳 + 蒸笼 + 红灯笼
+    put(1.25, 0.07, 0.72, -L * 0.55, 1.62, 0.78, 0xd9c6a2)
+    put(0.08, 0.74, 0.56, -L * 0.55 - 0.5, 1.62, 0.41, 0x8d7b62)
+    put(0.08, 0.74, 0.56, -L * 0.55 + 0.5, 1.62, 0.41, 0x8d7b62)
+    for (const du of [-0.72, 0, 0.72]) cyl(0.17, 0.15, 0.4, -L * 0.55 + du, 2.12, 0.2, pick(rng, [0xc94b3d, 0x3f7fa3, 0xd8a23a]), false, 8)
+    put(0.82, 0.86, 0.58, L * 0.75, 1.2, 0.46, 0x6f7b80)
+    cyl(0.29, 0.29, 0.34, L * 0.75, 1.2, 1.06, 0xd7c9ad, false, 10)
+    cyl(0.29, 0.29, 0.3, L * 0.75, 1.2, 1.37, 0xd7c9ad, false, 10)
+    put(0.56, 0.1, 0.42, L * 0.75, 1.2, 0.92, 0xffb35a, true)
+    for (const u of [-w * 0.32, -w * 0.04, w * 0.22]) put(0.24, 0.32, 0.24, u, 1.0, 2.62, 0xe0522f, true)
+    put(0.42, 0.78, 0.08, w * 0.4, 1.0, 0.46, 0x34302c)
+    put(0.34, 0.6, 0.05, w * 0.4, 1.06, 0.5, 0xd9cba8)
+  } else if (theme === 'bbq') {
+    // 烤炉推车 + 炭火 + 串灯 + 小桌凳/啤酒筐
+    put(1.2, 0.54, 0.56, -L * 0.5, 1.38, 0.7, 0x3c4348)
+    put(1.42, 0.1, 0.68, -L * 0.5, 1.38, 1.02, 0x2c3236)
+    put(0.98, 0.08, 0.4, -L * 0.5, 1.38, 1.09, 0xff8a3a, true)
+    for (const du of [-0.4, 0, 0.4]) {
+      for (const dv of [-0.08, 0.08]) put(0.42, 0.05, 0.035, -L * 0.5 + du, 1.38 + dv, 1.16, 0xd9a35a)
+    }
+    put(0.07, 0.62, 0.07, -L * 0.5 - 0.5, 1.38, 0.31, 0x2c3236)
+    put(0.07, 0.62, 0.07, -L * 0.5 + 0.5, 1.38, 0.31, 0x2c3236)
+    put(0.06, 0.32, 0.06, L * 0.45, 1.95, 0.86, 0x2c3236)
+    put(0.5, 0.06, 0.42, L * 0.45, 1.95, 0.3, 0x2c3236)
+    put(1.2, 0.06, 0.5, L * 0.45, 1.95, 1.05, 0xb88652)
+    for (const du of [-0.55, 0, 0.55]) cyl(0.2, 0.22, 0.36, L * 0.45 + du, 1.95, 0.19, pick(rng, [0xc94b3d, 0x2f6ea3, 0xe0b23a]), false, 8)
+    for (let i = 0; i < 5; i += 1) put(0.14, 0.14, 0.14, -w * 0.4 + i * w * 0.19, 1.1, 2.72, i % 2 ? 0xffd27a : 0xff9a4a, true)
+    put(0.72, 0.8, 0.62, L * 0.75, 1.12, 0.42, 0x3d7c9c)
+    put(0.68, 0.42, 0.58, L * 0.75, 1.12, 0.55, 0xd9a33d)
+    put(0.16, 1.2, 0.6, w * 0.47, 0.45, 3.75, 0xff8a3a, true)
+    put(0.2, 1.32, 0.68, w * 0.47, 0.42, 3.75, 0x3c4348)
+  } else if (theme === 'fruit') {
+    // 水果货架 + 彩色果箱 + 遮阳伞 + 电子秤
+    put(1.85, 0.55, 0.72, -L * 0.4, 1.4, 0.36, 0xa98257)
+    put(1.95, 0.08, 0.78, -L * 0.4, 1.4, 0.67, 0x8b6a45)
+    const fruitCols = [0xe8912f, 0x7fae4a, 0xd64f3c, 0xe6c63f, 0xbf4f6b, 0xf0a23c]
+    for (let i = 0; i < 4; i += 1) {
+      const u = -L * 0.4 - 0.68 + i * 0.45
+      put(0.38, 0.2, 0.56, u, 1.4, 0.82, 0xbd9866)
+      put(0.32, 0.14, 0.48, u, 1.4, 0.98, pick(rng, fruitCols))
+    }
+    put(0.74, 0.42, 0.58, L * 0.72, 1.14, 0.22, 0xb58e5e)
+    put(0.66, 0.24, 0.5, L * 0.72, 1.14, 0.55, 0xe8912f)
+    put(0.66, 0.22, 0.48, L * 0.72, 1.14, 0.94, 0x7fae4a)
+    put(0.52, 0.86, 0.7, L * 0.72, 1.65, 1.02, 0xd7b35a)
+    cyl(0.04, 0.04, 2.5, -L * 0.35, 1.85, 1.25, 0x8e9396, false, 6)
+    cyl(0.06, 1.08, 0.42, -L * 0.35, 1.85, 2.58, 0xd9663c, false, 8)
+    put(0.5, 0.16, 0.42, L * 0.36, 1.05, 0.88, 0xd5d9da)
+    put(0.34, 0.06, 0.28, L * 0.36, 1.05, 0.98, 0x8ea5a4)
+  } else if (theme === 'cafe') {
+    // 两张小圆桌 + 椅子 + 立式菜单 + 门口花箱
+    for (const side of [-1, 1]) {
+      const u = side * L * 0.5 - w * 0.04
+      cyl(0.32, 0.32, 0.05, u, 1.62, 0.74, 0x8d6e4f, false, 10)
+      cyl(0.04, 0.05, 0.7, u, 1.62, 0.38, 0x4c4f52, false, 6)
+      cyl(0.22, 0.24, 0.04, u, 1.62, 0.04, 0x4c4f52, false, 8)
+      for (const dv of [-0.62, 0.62]) {
+        put(0.38, 0.06, 0.38, u + dv * 0.15, 1.62 + dv, 0.44, 0x6a4b35)
+        put(0.38, 0.48, 0.06, u + dv * 0.15, 1.62 + dv * 1.45, 0.7, 0x6a4b35)
+        for (const su of [-0.14, 0.14]) put(0.05, 0.42, 0.05, u + dv * 0.15 + su, 1.62 + dv, 0.22, 0x3c3530)
+      }
+    }
+    put(0.52, 0.92, 0.08, w * 0.4, 0.95, 0.48, 0x2f3a39)
+    put(0.42, 0.72, 0.04, w * 0.4, 1.0, 0.52, 0xe9e0c9)
+    put(0.96, 0.34, 0.36, -w * 0.38, 0.75, 0.2, 0x7a6f5f)
+    put(0.86, 0.3, 0.3, -w * 0.38, 0.75, 0.5, 0x4f7a3c)
+    for (let i = 0; i < 3; i += 1) put(0.16, 0.14, 0.16, -w * 0.38 - 0.26 + i * 0.26, 0.75, 0.72, pick(rng, [0xe6a3b5, 0xf0d27a, 0xf2ede4]))
+  } else if (theme === 'convenience') {
+    // 门口冰柜 + 促销堆头 + 周转筐
+    put(1.0, 0.84, 0.58, -L * 0.62, 1.3, 0.42, 0xf0f3f4)
+    put(0.92, 0.1, 0.5, -L * 0.62, 1.3, 0.88, 0x9fc7da)
+    put(1.02, 0.14, 0.6, -L * 0.62, 1.3, 0.7, 0xd8443c)
+    put(0.62, 0.5, 0.52, L * 0.68, 1.15, 0.25, 0xd9a33d)
+    put(0.6, 0.46, 0.5, L * 0.68, 1.15, 0.73, 0x3f7c9f)
+    put(0.44, 0.88, 0.07, w * 0.4, 0.95, 0.46, 0xe8b93a)
+    put(0.36, 0.68, 0.04, w * 0.4, 1.0, 0.5, 0xf4eedc)
+  } else if (theme === 'hardware') {
+    // 门口货架 + 五金箱/油漆桶 + 靠墙管材
+    put(1.55, 0.82, 0.5, -L * 0.45, 1.12, 0.45, 0x778089)
+    put(1.5, 0.06, 0.54, -L * 0.45, 1.12, 0.52, 0xb8b0a0)
+    put(1.5, 0.06, 0.54, -L * 0.45, 1.12, 0.82, 0xb8b0a0)
+    for (let i = 0; i < 4; i += 1) put(0.3, 0.24, 0.4, -L * 0.45 - 0.54 + i * 0.36, 1.12, 0.98, pick(rng, [0xc94b3d, 0x3f7c9f, 0xd9a33d, 0x6a8a5a]))
+    cyl(0.24, 0.24, 0.42, L * 0.62, 1.12, 0.22, 0x3f7c9f, false, 8)
+    cyl(0.24, 0.24, 0.42, L * 0.62, 1.22, 0.64, 0xd9a33d, false, 8)
+    cyl(0.2, 0.2, 0.36, L * 0.84, 1.08, 0.19, 0xc94b3d, false, 8)
+    for (const du of [-0.12, 0, 0.12]) put(0.07, 1.85, 0.07, w * 0.44 + du, 0.55, 0.93, pick(rng, [0x8e979c, 0xc0c6c8, 0xb5895a]))
+  } else if (theme === 'pharmacy') {
+    // 绿色十字灯箱 + 白底门头 + 门口立牌 + 小绿植
+    put(0.95, 0.95, 0.06, w * 0.31, 0.13, h - 2.15, 0xf6f8f4)
+    put(0.2, 0.7, 0.08, w * 0.31, 0.2, h - 2.15, 0x4fe08a, true)
+    put(0.7, 0.2, 0.08, w * 0.31, 0.2, h - 2.15, 0x4fe08a, true)
+    put(0.46, 0.86, 0.08, w * 0.42, 0.95, 0.45, 0x2f7f4f)
+    put(0.36, 0.66, 0.04, w * 0.42, 1.0, 0.5, 0xf2f7f1)
+    for (const side of [-1, 1]) {
+      put(0.34, 0.34, 0.34, side * w * 0.42, 0.75, 0.18, 0xdfe7e0)
+      put(0.3, 0.34, 0.3, side * w * 0.42, 0.75, 0.52, 0x4f7a3c)
+    }
+  } else if (theme === 'barber') {
+    // 红蓝白转灯 + 门口小凳 + 白色门窗套
+    put(0.34, 1.3, 0.06, w * 0.32, 0.12, 2.15, 0xeff2f2)
+    for (let i = 0; i < 5; i += 1) {
+      put(0.16, 0.2, 0.16, w * 0.32, 0.25, 1.62 + i * 0.22, i % 3 === 0 ? 0xd8443c : i % 3 === 1 ? 0x3f7c9f : 0xf4f6f4, true)
+    }
+    put(0.46, 0.08, 0.46, w * 0.38, 1.55, 0.5, 0x3c3a38)
+    cyl(0.06, 0.06, 0.46, w * 0.38, 1.55, 0.25, 0x7a7f84, false, 6)
+    put(0.6, 1.2, 0.06, -w * 0.28, 0.1, 1.55, 0xd9d2c4)
+    put(0.48, 1.0, 0.04, -w * 0.28, 0.16, 1.55, 0xffdca6, true)
+  } else if (theme === 'flower') {
+    // 门口一排花桶 + 木花架 + 遮阳棚下的吊挂绿植
+    const bloom = [0xe6a3b5, 0xf0d27a, 0xf2ede4, 0xd95f4a, 0xb48ad6, 0xee9a4a]
+    for (let i = 0; i < 4; i += 1) {
+      const u = -L * 0.78 + i * 0.44
+      cyl(0.2, 0.17, 0.42, u, 1.12, 0.21, pick(rng, [0x8f9aa1, 0x5a7f8e, 0xb5a089]), false, 8)
+      put(0.34, 0.26, 0.34, u, 1.12, 0.52, 0x5f8c46)
+      put(0.28, 0.2, 0.28, u, 1.12, 0.72, pick(rng, bloom))
+    }
+    put(1.1, 0.4, 0.5, L * 0.62, 1.2, 0.2, 0x9c7e58)
+    put(1.0, 0.32, 0.44, L * 0.62, 1.24, 0.56, 0x7c8a5a)
+    for (let i = 0; i < 3; i += 1) put(0.26, 0.28, 0.26, L * 0.62 - 0.32 + i * 0.32, 1.24, 0.84, pick(rng, bloom))
+    for (const u of [-w * 0.26, 0, w * 0.24]) {
+      put(0.3, 0.26, 0.3, u, 1.02, 2.58, 0x4f7a3c)
+      put(0.22, 0.16, 0.22, u, 1.02, 2.44, pick(rng, bloom))
+    }
+  } else if (theme === 'bakery') {
+    // 面包柜台 + 暖色灯箱 + 门口小黑板 + 小圆凳
+    put(1.32, 0.7, 0.56, -L * 0.35, 1.22, 0.42, 0x9c7e58)
+    put(1.24, 0.16, 0.48, -L * 0.35, 1.22, 0.84, 0xffd9a0, true)
+    for (let i = 0; i < 4; i += 1) put(0.2, 0.12, 0.26, -L * 0.35 - 0.42 + i * 0.28, 1.22, 0.98, pick(rng, [0xd9a35a, 0xe6c07a, 0xc98a46]))
+    put(0.5, 0.84, 0.08, w * 0.38, 0.95, 0.44, 0x3c3630)
+    put(0.38, 0.62, 0.04, w * 0.38, 1.0, 0.5, 0xe7dcc2)
+    for (const u of [-w * 0.28, w * 0.02, w * 0.26]) put(0.22, 0.28, 0.22, u, 0.98, 2.64, 0xffcf7a, true)
+    for (const du of [-0.28, 0.28]) cyl(0.18, 0.18, 0.08, w * 0.18 + du, 1.85, 0.48, 0xb88652, false, 8)
+  } else if (theme === 'repair') {
+    // 贴膜小柜台 + 灯箱 + 手机配件箱 + 塑料凳
+    put(1.3, 0.72, 0.56, -L * 0.4, 1.28, 0.42, 0x777e84)
+    put(1.38, 0.08, 0.62, -L * 0.4, 1.28, 0.79, 0x3c4145)
+    for (let i = 0; i < 4; i += 1) put(0.24, 0.14, 0.32, -L * 0.4 - 0.4 + i * 0.27, 1.28, 0.9, pick(rng, [0x2f5a8a, 0xd8443c, 0xe8b93a, 0xf2ede4]))
+    put(0.18, 0.95, 0.55, w * 0.45, 0.5, 2.8, 0xffd27a, true)
+    put(0.22, 1.05, 0.64, w * 0.45, 0.47, 2.8, 0x2f5a8a)
+    cyl(0.17, 0.16, 0.4, w * 0.18, 1.95, 0.2, 0x3f7c9f, false, 8)
+    put(1.2, 1.15, 0.06, w * 0.28, 0.1, 1.65, 0xe3ded2)
+    put(1.04, 0.86, 0.04, w * 0.28, 0.14, 1.62, 0xbcd6e8, true)
+  }
+}
+
+// 路边小摊：早餐车、烤红薯、水果车、小百货、花摊、手机贴膜，每个摊子都不一样
+function addSingleStall(kind, x, z, yaw, propGeos, glowGeos, colliders, rng) {
+  const pushBox = (bw, bh, bd, lx, ly, lz, col, glow = false) => {
+    const g = new THREE.BoxGeometry(bw, bh, bd)
+    g.translate(lx, PAD_Y + ly, lz)
+    g.rotateY(yaw)
+    g.translate(x, 0, z)
+    paint(g, col)
+    ;(glow ? glowGeos : propGeos).push(g)
+  }
+  const pushCyl = (rt, rb, ch, lx, ly, lz, col, seg = 8, glow = false) => {
+    const g = new THREE.CylinderGeometry(rt, rb, ch, seg)
+    g.translate(lx, PAD_Y + ly, lz)
+    g.rotateY(yaw)
+    g.translate(x, 0, z)
+    paint(g, col)
+    ;(glow ? glowGeos : propGeos).push(g)
+  }
+  const umbrella = (col, lx = 0, lz = -0.25) => {
+    pushCyl(0.035, 0.035, 2.45, lx, 1.22, lz, 0x8c9295, 6)
+    pushCyl(0.06, 1.12, 0.4, lx, 2.52, lz, col, 10)
+    pushCyl(0.09, 0.09, 0.12, lx, 2.77, lz, 0xf0ede2, 8)
+  }
+  const stool = (col, lx, lz) => {
+    pushCyl(0.17, 0.15, 0.38, lx, 0.19, lz, col, 8)
+  }
+  if (kind === 'breakfast') {
+    // 早餐车：白色车厢 + 蒸笼 + 暖灯 + 小凳
+    pushBox(1.9, 0.82, 0.95, 0, 0.55, 0, 0xe9e6dc)
+    pushBox(1.96, 0.08, 1.0, 0, 1.0, 0, 0x3f8997)
+    pushBox(1.34, 0.56, 0.62, -0.2, 1.32, -0.02, 0xffe3b8, true)
+    pushBox(1.18, 0.34, 0.48, -0.2, 1.2, 0, 0xb8b2a5)
+    pushCyl(0.25, 0.25, 0.3, 0.62, 1.15, -0.04, 0xd8d3c6, 10)
+    pushCyl(0.25, 0.25, 0.28, 0.62, 1.44, -0.04, 0xd8d3c6, 10)
+    pushCyl(0.26, 0.28, 0.3, -0.62, 0.15, 0.35, 0x33383c, 8)
+    pushCyl(0.26, 0.28, 0.3, 0.62, 0.15, 0.35, 0x33383c, 8)
+    umbrella(pick(rng, [0xc94b3d, 0xd9a33d, 0x3f7c9f]))
+    for (const du of [-0.55, 0, 0.55]) stool(pick(rng, [0xc94b3d, 0x3f7c9f, 0xe0b23a]), du, 1.25)
+    pushBox(0.5, 0.72, 0.06, 1.12, 0.5, 0.35, 0x33302c)
+    pushBox(0.4, 0.52, 0.04, 1.12, 0.55, 0.39, 0xe7dcc2)
+  } else if (kind === 'roast') {
+    // 烤红薯/糖炒栗子：铁皮炉桶 + 炭火 + 纸袋
+    pushCyl(0.42, 0.46, 0.86, 0, 0.48, 0, 0x3e4448, 12)
+    pushBox(0.76, 0.26, 0.76, 0, 1.0, 0, 0x2f3539)
+    pushBox(0.56, 0.08, 0.56, 0, 1.16, 0, 0xff8a3a, true)
+    pushBox(1.25, 0.05, 0.85, 0, 1.27, 0, 0x724f38)
+    pushBox(0.42, 0.32, 0.52, -0.42, 0.375, 0.82, 0x9c7e58)
+    pushBox(0.36, 0.26, 0.46, -0.42, 0.67, 0.82, 0xe6d2ae)
+    pushBox(0.32, 0.2, 0.38, 0.15, 1.2, 0.1, 0xd9a35a)
+    pushBox(0.28, 0.16, 0.34, 0.15, 1.36, 0.1, 0xc98a46)
+    umbrella(pick(rng, [0x7c8c5a, 0xd9a33d, 0x8f5a44]), 0, -0.35)
+    stool(0x3f7c9f, 0.7, 1.3)
+    pushCyl(0.05, 0.05, 0.22, 0.92, 1.86, 0.1, 0xffd27a, 6, true)
+    pushBox(0.33, 0.07, 0.18, 0.92, 1.44, 0.06, 0x3a4044)
+  } else if (kind === 'fruit') {
+    // 水果三轮车/摊：木台 + 斜木箱 + 彩色水果 + 遮阳伞
+    pushBox(1.95, 0.62, 0.95, 0, 0.42, 0, 0xa98257)
+    pushBox(2.05, 0.07, 1.0, 0, 0.77, 0, 0x8a6a45)
+    const cols = [0xe8912f, 0x7fae4a, 0xd64f3c, 0xe6c63f, 0xbf4f6b]
+    for (let i = 0; i < 4; i += 1) {
+      const lx = -0.72 + i * 0.47
+      pushBox(0.4, 0.22, 0.62, lx, 0.92, 0, 0xbd9866)
+      pushBox(0.34, 0.15, 0.55, lx, 1.08, 0, pick(rng, cols))
+    }
+    pushCyl(0.3, 0.32, 0.3, 0.9, 0.1, 0.48, 0x33383c, 8)
+    pushCyl(0.3, 0.32, 0.3, -0.9, 0.1, 0.48, 0x33383c, 8)
+    umbrella(pick(rng, [0xd9663c, 0xd9a33d, 0x3f7c9f]), 0, -0.28)
+    pushBox(0.42, 0.18, 0.36, 0.64, 0.92, 0.52, 0xd5d9da)
+    stool(0xc94b3d, 1.1, 1.15)
+  } else if (kind === 'goods') {
+    // 小百货/袜子摊：折叠桌 + 彩色小商品 + 挂架 + 伞
+    pushBox(2.05, 0.06, 0.82, 0, 0.76, 0, pick(rng, [0xc94b3d, 0x3f7c9f, 0x6a8a5a]))
+    pushBox(2.0, 0.04, 0.78, 0, 0.71, 0, 0xd8d3c6)
+    for (const lx of [-0.88, 0.88]) for (const lz of [-0.3, 0.3]) pushBox(0.06, 0.7, 0.06, lx, 0.36, lz, 0x5a6168)
+    for (let i = 0; i < 6; i += 1) {
+      pushBox(0.24, 0.1 + rng() * 0.16, 0.2, -0.78 + (i % 3) * 0.34, 0.86, i < 3 ? -0.17 : 0.17, pick(rng, [0xe6a3b5, 0xf0d27a, 0x7fa8c9, 0xd95f4a, 0xf2ede4, 0x9c8cc4]))
+    }
+    pushBox(0.07, 1.72, 0.07, 1.02, 0.86, -0.18, 0x5a6168)
+    pushBox(1.15, 0.06, 0.06, 0.48, 1.68, -0.18, 0x5a6168)
+    for (let i = 0; i < 4; i += 1) pushBox(0.2, 0.42, 0.03, 0.03 + i * 0.26, 1.42, -0.17, pick(rng, [0xd95f4a, 0x3f7c9f, 0xe6c63f, 0xf2ede4]))
+    umbrella(pick(rng, [0x3f7c9f, 0xd9a33d, 0x8a3d5a]))
+    stool(0x3f7c9f, -1.05, 1.1)
+  } else if (kind === 'flower') {
+    // 花摊：木箱 + 一排花桶 + 花束 + 垂挂绿植
+    pushBox(1.6, 0.52, 0.72, 0, 0.32, 0, 0x9c7e58)
+    const bloom = [0xe6a3b5, 0xf0d27a, 0xf2ede4, 0xd95f4a, 0xb48ad6, 0xee9a4a]
+    for (let i = 0; i < 4; i += 1) {
+      const lx = -0.6 + i * 0.4
+      pushCyl(0.19, 0.16, 0.4, lx, 0.78, 0.02, pick(rng, [0x8f9aa1, 0x5a7f8e, 0xb5a089]), 8)
+      pushBox(0.32, 0.28, 0.32, lx, 1.06, 0.02, 0x5f8c46)
+      pushBox(0.25, 0.18, 0.25, lx, 1.26, 0.02, pick(rng, bloom))
+    }
+    pushBox(0.06, 2.3, 0.06, 0.86, 1.15, -0.24, 0x8c9295)
+    pushBox(0.95, 0.24, 0.3, 0.86, 2.2, -0.24, 0x4f7a3c)
+    pushBox(0.8, 0.15, 0.26, 0.86, 2.05, -0.24, pick(rng, bloom))
+    pushCyl(0.06, 0.06, 0.3, 0.3, 2.45, 0.28, 0xffd27a, 6, true)
+    stool(0x6a8a5a, 1.05, 0.9)
+  } else {
+    // 手机贴膜/小电子：小桌 + 展示盘 + 灯箱 + 塑料凳
+    pushBox(1.5, 0.68, 0.72, 0, 0.38, 0, 0x7b8388)
+    pushBox(1.6, 0.06, 0.78, 0, 0.75, 0, 0x3d4347)
+    pushBox(0.06, 0.55, 0.06, -0.66, 0.27, -0.28, 0x3d4347)
+    pushBox(0.06, 0.55, 0.06, 0.66, 0.27, -0.28, 0x3d4347)
+    pushBox(0.07, 1.2, 0.07, 0.0, 1.2, -0.42, 0x8c9295)
+    pushBox(0.22, 0.62, 0.56, 0, 1.95, -0.42, 0xffd27a, true)
+    pushBox(0.26, 0.72, 0.64, 0, 1.95, -0.46, 0x2f5a8a)
+    for (let i = 0; i < 4; i += 1) pushBox(0.22, 0.07, 0.32, -0.48 + i * 0.32, 0.82, 0.06, pick(rng, [0x2f5a8a, 0xd8443c, 0xe8b93a, 0xf2ede4]))
+    pushBox(0.34, 0.44, 0.04, 0.58, 1.02, 0.3, 0x3a4044)
+    pushBox(0.26, 0.32, 0.03, 0.58, 1.03, 0.33, 0xffe2b4, true)
+    stool(pick(rng, [0xc94b3d, 0x3f7c9f]), 0.98, 0.95)
+    stool(0xd8a23a, -0.98, 0.95)
+  }
+  if (colliders) colliders.push({ x, z, hw: 1.18, hd: 0.85 })
+}
+
+// 场地环路外的人行道：每条街最多摆一个小摊（也可能不摆），和街边铺面一起带出烟火气
+function addStreetStalls(colliders, propGeos, glowGeos, rng) {
+  const kinds = ['breakfast', 'fruit', 'goods', 'roast', 'flower', 'phone']
+  const streets = [
+    // 南侧围挡外（避开大门和数字大屏）
+    { yaw: 0, spots: [[16, 57.15], [34, 57.15], [-20, 57.15]] },
+    // 东侧
+    { yaw: Math.PI / 2, spots: [[57.15, -18], [57.15, 14]] },
+    // 北侧
+    { yaw: Math.PI, spots: [[-14, -57.15], [12, -57.15]] },
+    // 西侧
+    { yaw: -Math.PI / 2, spots: [[-57.15, -8], [-57.15, 12]] },
+  ]
+  for (const street of streets) {
+    if (rng() < 0.3) continue
+    const [x, z] = pick(rng, street.spots)
+    addSingleStall(pick(rng, kinds), x, z, street.yaw, propGeos, glowGeos, colliders, rng)
   }
 }
 

@@ -12,6 +12,22 @@ const OUT = 1
 const CANVAS_W = 1536
 const CANVAS_H = 432
 
+// 大屏上的施工进度数据（和场景里的模型层数对应）
+export const CONSTRUCTION_PROGRESS = {
+  overall: 52,
+  floorsDone: 21,
+  floorsTotal: 40,
+  planDays: 180,
+  daysDone: 94,
+  node: '4 号楼主体封顶，屋面待浇筑层施工中',
+  buildings: [
+    { name: '1 号楼（加高）', sub: '主体结构 5 / 10 层', pct: 50, color: '#4fd8c4' },
+    { name: '2 号楼', sub: '主体结构 3 / 10 层', pct: 30, color: '#4fd8c4' },
+    { name: '3 号楼', sub: '主体结构 3 / 10 层', pct: 30, color: '#4fd8c4' },
+    { name: '4 号楼', sub: '主体结构 10 / 10 层 · 屋面施工', pct: 100, color: '#ffd166' },
+  ],
+}
+
 function drawScreen(ctx, w, h) {
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')
@@ -34,6 +50,7 @@ function drawScreen(ctx, w, h) {
     ctx.stroke()
   }
 
+  // 顶栏
   ctx.fillStyle = 'rgba(18, 58, 86, .88)'
   ctx.fillRect(0, 0, w, 50)
   ctx.fillStyle = '#4fd8c4'
@@ -48,9 +65,8 @@ function drawScreen(ctx, w, h) {
   ctx.font = 'bold 18px Consolas, monospace'
   ctx.fillText(clock, w - 18, 25)
 
+  /* ---------------- 左列：建筑蓝图 + 项目概况 ---------------- */
   const colL = 18
-  const colR = 660
-
   ctx.textAlign = 'left'
   ctx.fillStyle = '#4fd8c4'
   ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
@@ -90,28 +106,28 @@ function drawScreen(ctx, w, h) {
   ctx.stroke()
   ctx.strokeStyle = 'rgba(150, 200, 225, .7)'
   ctx.beginPath()
-  ctx.moveTo(bx, by + bh + 12)
-  ctx.lineTo(bx + bw, by + bh + 12)
+  ctx.moveTo(bx, by + bh + 10)
+  ctx.lineTo(bx + bw, by + bh + 10)
   ctx.stroke()
   ctx.fillStyle = 'rgba(170, 215, 238, .9)'
   ctx.font = '13px Consolas, monospace'
   ctx.textAlign = 'center'
-  ctx.fillText('18.0 m  ×  18.0 m   9F', bx + bw / 2, by + bh + 28)
+  ctx.fillText('18.0 m  ×  18.0 m   9F', bx + bw / 2, by + bh + 24)
 
   ctx.textAlign = 'left'
   ctx.fillStyle = '#4fd8c4'
   ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
-  ctx.fillText('项目概况  PROJECT', colL, 306)
+  ctx.fillText('项目概况  PROJECT', colL, 290)
 
   const rows = [
     ['地点', '示范新区 · 中央商务区 A 地块'],
     ['建筑', '4 栋现浇框架楼 · 总建筑面积 3.2 万㎡'],
     ['承包商', '示范工程建设集团（总承包）'],
-    ['作业人数', '86 人（管理 12 · 作业 74）'],
+    ['作业人数', '36 人（6 类工种 · 7 个作业区）'],
     ['天气', '晴 26℃ · 东南风 2 级'],
   ]
   rows.forEach(([k, v], i) => {
-    const y = 334 + i * 22
+    const y = 316 + i * 21
     ctx.fillStyle = '#5f93b5'
     ctx.font = '14px "Microsoft YaHei", sans-serif'
     ctx.fillText(k, colL, y)
@@ -120,6 +136,91 @@ function drawScreen(ctx, w, h) {
     ctx.fillText(v, colL + 76, y)
   })
 
+  /* ---------------- 中列：施工进度（新增） ---------------- */
+  const colM = 492
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#4fd8c4'
+  ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
+  ctx.fillText('施工进度  PROGRESS', colM, 78)
+
+  // 总体进度大数字
+  ctx.fillStyle = '#7fa6bd'
+  ctx.font = '14px "Microsoft YaHei", sans-serif'
+  ctx.fillText('总体进度', colM, 102)
+  ctx.fillStyle = '#ffd166'
+  ctx.font = 'bold 54px Consolas, monospace'
+  ctx.fillText(`${CONSTRUCTION_PROGRESS.overall}%`, colM, 142)
+
+  const barX = 666
+  const barW = 338
+  const barY = 124
+  const barH = 16
+  ctx.fillStyle = 'rgba(18, 58, 86, .92)'
+  ctx.fillRect(barX, barY, barW, barH)
+  const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0)
+  grad.addColorStop(0, '#2fb7a6')
+  grad.addColorStop(0.72, '#7fe3c9')
+  grad.addColorStop(1, '#ffd166')
+  ctx.fillStyle = grad
+  ctx.fillRect(barX, barY, barW * (CONSTRUCTION_PROGRESS.overall / 100), barH)
+  ctx.strokeStyle = 'rgba(120, 200, 240, .55)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(barX + 0.5, barY + 0.5, barW - 1, barH - 1)
+  // 进度刻度线
+  ctx.strokeStyle = 'rgba(8, 26, 40, .55)'
+  for (let i = 1; i < 4; i += 1) {
+    const x = barX + (barW / 4) * i
+    ctx.beginPath()
+    ctx.moveTo(x, barY + 2)
+    ctx.lineTo(x, barY + barH - 2)
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#8fb6cd'
+  ctx.font = '13px "Microsoft YaHei", sans-serif'
+  ctx.fillText(`主体结构已完成 ${CONSTRUCTION_PROGRESS.floorsDone} / ${CONSTRUCTION_PROGRESS.floorsTotal} 层 · 已完成 ${CONSTRUCTION_PROGRESS.daysDone} / ${CONSTRUCTION_PROGRESS.planDays} 天`, barX, 164)
+
+  // 四栋楼分项进度
+  const rowY0 = 186
+  const rowStep = 46
+  const rowBarW = 436
+  CONSTRUCTION_PROGRESS.buildings.forEach((b, i) => {
+    const y = rowY0 + i * rowStep
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#d9edf8'
+    ctx.font = 'bold 16px "Microsoft YaHei", sans-serif'
+    ctx.fillText(b.name, colM, y)
+    ctx.fillStyle = '#8fb6cd'
+    ctx.font = '13px "Microsoft YaHei", sans-serif'
+    ctx.fillText(b.sub, colM + 178, y)
+    ctx.textAlign = 'right'
+    ctx.fillStyle = b.color
+    ctx.font = 'bold 18px Consolas, monospace'
+    ctx.fillText(`${b.pct}%`, colM + 508, y)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = 'rgba(18, 58, 86, .92)'
+    ctx.fillRect(colM, y + 12, rowBarW, 10)
+    ctx.fillStyle = b.color
+    ctx.fillRect(colM, y + 12, rowBarW * (b.pct / 100), 10)
+    ctx.strokeStyle = 'rgba(120, 200, 240, .35)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(colM + 0.5, y + 12.5, rowBarW - 1, 9)
+  })
+
+  // 当前节点
+  const nodeY = 382
+  ctx.fillStyle = 'rgba(20, 62, 92, .82)'
+  ctx.fillRect(colM, nodeY, 508, 34)
+  ctx.fillStyle = '#ffd166'
+  ctx.beginPath()
+  ctx.arc(colM + 16, nodeY + 17, 4, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#e6f2fb'
+  ctx.font = 'bold 15px "Microsoft YaHei", sans-serif'
+  ctx.fillText(`当前节点：${CONSTRUCTION_PROGRESS.node}`, colM + 28, nodeY + 17)
+
+  /* ---------------- 右列：机械与安全 ---------------- */
+  const colR = 1032
+  ctx.textAlign = 'left'
   ctx.fillStyle = '#4fd8c4'
   ctx.font = 'bold 17px "Microsoft YaHei", sans-serif'
   ctx.fillText('机械与安全  MACHINERY & SAFETY', colR, 78)
@@ -130,7 +231,7 @@ function drawScreen(ctx, w, h) {
     ['搅拌车', '2', '#7fd7ff'],
   ]
   stats.forEach(([label, num, color], i) => {
-    const x = colR + i * 170
+    const x = colR + i * 150
     ctx.fillStyle = color
     ctx.font = 'bold 52px Consolas, monospace'
     ctx.fillText(num, x, 132)
@@ -151,12 +252,13 @@ function drawScreen(ctx, w, h) {
   ctx.fillText('进入现场请正确佩戴安全帽、系好帽带；', colR, 278)
   ctx.fillText('临边洞口注意防护，禁止高空抛物。', colR, 306)
 
+  const bannerW = 486
   ctx.fillStyle = 'rgba(20, 62, 92, .85)'
-  ctx.fillRect(colR, 340, w - colR - 18, 66)
+  ctx.fillRect(colR, 340, bannerW, 66)
   ctx.fillStyle = '#9fe8c8'
   ctx.font = 'bold 21px "Microsoft YaHei", sans-serif'
   ctx.textAlign = 'center'
-  ctx.fillText('安全第一 · 预防为主 · 综合治理', colR + (w - colR - 18) / 2, 374)
+  ctx.fillText('安全第一 · 预防为主 · 综合治理', colR + bannerW / 2, 374)
 }
 
 export function buildInfoScreen() {
@@ -222,10 +324,13 @@ export function buildInfoScreen() {
   screen.castShadow = false
   screen.receiveShadow = false
 
-  const timer = setInterval(() => {
+  const redraw = () => {
     drawScreen(ctx, CANVAS_W, CANVAS_H)
     tex.needsUpdate = true
-  }, 60000)
+  }
+  const timer = setInterval(redraw, 60000)
+  group.userData.progress = CONSTRUCTION_PROGRESS
+  group.userData.redraw = redraw
   group.userData.dispose = () => clearInterval(timer)
 
   return group

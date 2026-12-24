@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ZONES, zoneByKey } from './zones.js'
+import { buildZoneFire, animateZoneFire } from './FireEffects.js'
 
 // 风险可以同时开，关的时候把加的网格和材质都收回去
 
@@ -37,14 +38,20 @@ const SPRAY_STOP_AFTER = 3
 const REGION_INTERVAL = 1.0
 // 一个分区满强度时的升温上限
 const FIRE_HEAT_PER_ZONE = 45
+// 明火扑灭后留多久排烟降温，再自动按“解除”收尾（撤掉自动处置、恢复广播和人员返岗）
+const FIRE_SMOLDER_TIME = 6
 
 const LAMP_REGION_ORDER = ['east', 'south', 'west', 'north']
 
 export class Risks {
-  constructor(viewer, { root, machines } = {}) {
+  constructor(viewer, { root, machines, onAutoMeasure, onFireExtinguished, onFireResolved } = {}) {
     this.viewer = viewer
     this.root = root
     this.machines = machines
+    // 自动处置（7/11/15/19/23 秒）、明火扑灭、排烟结束后通知外面，用来触发应急广播、刷新面板和人员返岗
+    this.onAutoMeasure = onAutoMeasure || null
+    this.onFireExtinguished = onFireExtinguished || null
+    this.onFireResolved = onFireResolved || null
 
     this.time = 0
     this.activeMap = { fire: false, power: false, machine: false }
@@ -143,6 +150,7 @@ export class Risks {
         this._disableMeasure(d.key)
       }
     }
+    this.notes.measures = ''
     this._reconcilePower()
   }
 
@@ -231,6 +239,7 @@ export class Risks {
       }
     }
     this._autoApplied.clear()
+    this.notes.measures = ''
     this._reconcilePower()
   }
 
@@ -242,7 +251,7 @@ export class Risks {
     this.fireExtinguished = false
     this._fireElapsed = 0
     this._autoApplied.clear()
-    this._fire = { nextIndex: 1, since: 0, stopped: false, sprayTime: 0, extinguished: false }
+    this._fire = { nextIndex: 1, since: 0, stopped: false, sprayTime: 0, extinguished: false, postTime: 0 }
 
     this._igniteZone(FIRE_CHAIN[0])
     this.notes.fire = `失火：${zoneByKey(FIRE_CHAIN[0])?.label || '仓库内'} 起火`
@@ -272,6 +281,8 @@ export class Risks {
           m.active = true
           this._enableMeasure(s.key)
           this._reconcilePower()
+          // 自动展开的处置也要进广播：预案、疏散、警戒、灭火、断电依次播报
+          this.onAutoMeasure?.(s.key)
         }
       }
     }
@@ -313,7 +324,7 @@ export class Risks {
         v.intensity = Math.min(1, v.intensity + dt / FIRE_RAMP)
       }
       v.age += dt
-      animateZoneFire(v, t, dt, extinguishing)
+      animateZoneFire(v, t, dt, extinguishing, this.viewer)
       this._updateZoneAttachments(key, v)
       total += v.intensity
     }
@@ -326,9 +337,26 @@ export class Risks {
 
     if (!f.extinguished && extinguishing && total < 0.05) {
       f.extinguished = true
+      f.postTime = 0
       this.notes.fire = '明火已扑灭，现场余烟与蒸汽待散'
+      this.onFireExtinguished?.()
+    }
+    // 明火灭掉后再留几秒排烟，然后自动按“风险解除”收尾：
+    // 撤掉自动展开的处置（含广播疏散）、熄灭余烟、恢复照明，并通知外面播报解除、让人员返岗
+    if (f.extinguished) {
+      f.postTime += dt
+      if (f.postTime >= FIRE_SMOLDER_TIME) {
+        this._finishFire()
+        return
+      }
     }
     this.stats.fire = this._countFireMeshes()
+  }
+
+  _finishFire() {
+    if (!this.activeMap.fire) return
+    this._deactivate('fire')
+    this.onFireResolved?.()
   }
 
   _igniteZone(key) {
@@ -346,7 +374,7 @@ export class Risks {
   _countFireMeshes() {
     let n = 0
     for (const v of this._fireVisuals.values()) {
-      v.group.traverse((o) => { if (o.isMesh) n += 1 })
+      v.group.traverse((o) => { if (o.isMesh || o.isPoints) n += 1 })
       if (v.spray?.group) v.spray.group.traverse((o) => { if (o.isMesh) n += 1 })
     }
     return n
@@ -402,6 +430,7 @@ export class Risks {
       this._powerFx = null
       if (!this.activeMap.power) this.effects.delete('power')
       this.stats.power = 0
+      this.notes.power = ''
     }
     if (want) {
       this.notes.power = `断电：${this._powerFx?.lampCount ?? 0} 盏路灯按 东→南→西→北 逐排熄灭，应急灯已点亮`
@@ -623,118 +652,6 @@ function zoneExtent(zone) {
     hx: (maxX - minX) / 2,
     hz: (maxZ - minZ) / 2,
   }
-}
-
-function buildZoneFire(zone, scene) {
-  const ext = zoneExtent(zone)
-  const radius = Math.min(9, Math.max(2.6, Math.min(ext.hx, ext.hz) * 0.6))
-
-  const group = new THREE.Group()
-  group.name = `FireZone_${zone.key}`
-  group.position.set(ext.cx, 0, ext.cz)
-  scene.add(group)
-
-  const disposables = []
-  const rand = mulberry32(hashKey(zone.key))
-
-  const flameGeo = new THREE.ConeGeometry(0.5, 1.5, 6, 1, true)
-  disposables.push(flameGeo)
-  const flameColors = [0xffd24d, 0xff9b1e, 0xff3b1f, 0xfff0a6]
-  const flames = []
-  const flameCount = 8
-  for (let i = 0; i < flameCount; i += 1) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: flameColors[i % flameColors.length],
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-    disposables.push(mat)
-    const mesh = new THREE.Mesh(flameGeo, mat)
-    const ang = (i / flameCount) * Math.PI * 2 + rand() * 0.5
-    const r = radius * (0.2 + rand() * 0.7)
-    mesh.position.set(Math.cos(ang) * r, 0.7, Math.sin(ang) * r)
-    const base = 0.6 + rand() * 0.9
-    mesh.scale.set(base, base * (0.8 + rand() * 0.9), base)
-    mesh.rotation.z = (rand() - 0.5) * 0.4
-    group.add(mesh)
-    flames.push({ mesh, mat, phase: rand() * Math.PI * 2, speed: 5 + rand() * 4, base })
-  }
-
-  const smokeGeo = new THREE.SphereGeometry(0.5, 8, 6)
-  disposables.push(smokeGeo)
-  const smokes = []
-  for (let i = 0; i < 6; i += 1) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0x5a5a5e, transparent: true, opacity: 0, depthWrite: false })
-    disposables.push(mat)
-    const mesh = new THREE.Mesh(smokeGeo, mat)
-    group.add(mesh)
-    smokes.push({
-      mesh, mat, t: i / 6, speed: 0.35 + rand() * 0.25,
-      sx: (rand() - 0.5) * 0.8, sz: (rand() - 0.5) * 0.8,
-    })
-  }
-
-  const plumeGeo = new THREE.ConeGeometry(0.9, 10, 8, 1, true)
-  const plumeMat = new THREE.MeshBasicMaterial({
-    color: 0x30303a, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide,
-  })
-  disposables.push(plumeGeo, plumeMat)
-  const plume = new THREE.Mesh(plumeGeo, plumeMat)
-  plume.position.set(0, 6.2, 0)
-  group.add(plume)
-
-  const ringGeo = new THREE.RingGeometry(radius * 0.75, radius * 1.35, 40)
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xff2b1f, transparent: true, opacity: 0.5, side: THREE.DoubleSide,
-    depthWrite: false, blending: THREE.AdditiveBlending,
-  })
-  disposables.push(ringGeo, ringMat)
-  const ring = new THREE.Mesh(ringGeo, ringMat)
-  ring.rotation.x = -Math.PI / 2
-  ring.position.y = 0.08
-  group.add(ring)
-
-  const light = new THREE.PointLight(0xff5522, 0, 30, 2)
-  light.position.set(0, 2.4, 0)
-  group.add(light)
-
-  return {
-    zone, group, flames, smokes, plume, plumeMat, ring, ringMat, light,
-    riskRadius: radius, disposables, intensity: 0, age: 0, spray: null, cordon: null,
-  }
-}
-
-// intensity 0~1
-function animateZoneFire(v, t, dt, extinguishing) {
-  const k = v.intensity
-  for (const f of v.flames) {
-    const flick = 0.75 + 0.25 * Math.sin(t * f.speed + f.phase) + 0.08 * Math.sin(t * f.speed * 2.7 + f.phase)
-    const s = f.base * (0.4 + 0.6 * k)
-    f.mesh.scale.set(s, s * flick * (0.6 + 0.8 * k), s)
-    f.mat.opacity = (0.25 + 0.65 * k) * (0.5 + 0.4 * flick)
-    f.mesh.rotation.y = t * 0.6 + f.phase
-    f.mesh.visible = k > 0.03
-  }
-  for (const s of v.smokes) {
-    s.t += dt * s.speed
-    if (s.t > 1) s.t -= 1
-    const p = s.t
-    s.mesh.position.set(s.sx * p * 3, 1.2 + p * 6.5, s.sz * p * 3)
-    const sc = 0.6 + p * 2.0
-    s.mesh.scale.set(sc, sc, sc)
-    // 火弱了烟反而更浓，处置时白烟多一点
-    s.mat.opacity = Math.sin(p * Math.PI) * (0.4 * (0.4 + 0.6 * k) + (extinguishing ? 0.12 : 0))
-    s.mat.color.setRGB(0.35 + (1 - k) * 0.4, 0.35 + (1 - k) * 0.4, 0.36 + (1 - k) * 0.4)
-  }
-  const blink = 0.5 + 0.5 * Math.sin(t * 6)
-  v.plume.rotation.y = t * 0.3
-  v.plumeMat.opacity = (0.08 + 0.22 * k) * (0.85 + 0.15 * Math.sin(t * 1.7))
-  v.plume.visible = k > 0.03
-  v.light.intensity = k * (1.2 + blink * 2.6)
-  v.ringMat.opacity = 0.14 + 0.5 * k + 0.12 * blink
-  v.ring.scale.setScalar(0.9 + 0.1 * k)
 }
 
 function buildSpray(zone, group) {

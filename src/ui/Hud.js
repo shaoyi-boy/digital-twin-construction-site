@@ -45,6 +45,9 @@ export class Hud {
     this.peopleOnSite = document.getElementById('people-onsite')
     this.peopleEvac = document.getElementById('people-evac')
     this.peopleSafe = document.getElementById('people-safe')
+    this.peopleReturn = document.getElementById('people-return')
+    // 应急广播状态行（风险处置区）
+    this.broadcastStatus = document.getElementById('broadcast-status')
 
     // 塔吊：回转 / 变幅 / 升降
     this.cranePanel = document.getElementById('crane-panel')
@@ -575,6 +578,14 @@ export class Hud {
     if (this.riskStatus) this.riskStatus.textContent = text
   }
 
+  // 应急广播状态行：待命 / 火警播报 / 警报解除…
+  setBroadcastStatus(text) {
+    if (!this.broadcastStatus) return
+    const label = (text || '待命').replace(/^应急广播\s*[·•]\s*/, '')
+    this.broadcastStatus.textContent = `应急广播：${label}`
+    this.broadcastStatus.classList.toggle('is-live', label !== '待命')
+  }
+
   bindRiskClear(handler) {
     this.btnRiskClear.addEventListener('click', handler)
   }
@@ -612,6 +623,7 @@ export class Hud {
     if (this.peopleOnSite) this.peopleOnSite.textContent = '—'
     if (this.peopleEvac) this.peopleEvac.textContent = '—'
     if (this.peopleSafe) this.peopleSafe.textContent = '—'
+    if (this.peopleReturn) this.peopleReturn.textContent = '—'
     if (this.peopleRisk) this.peopleRisk.textContent = '—'
     if (this.peopleTemp) this.peopleTemp.textContent = '—'
     if (this.peopleTotal) this.peopleTotal.textContent = '0'
@@ -636,6 +648,7 @@ export class Hud {
     if (this.peopleOnSite) this.peopleOnSite.textContent = String(stats.onSite)
     if (this.peopleEvac) this.peopleEvac.textContent = String(stats.evacuating)
     if (this.peopleSafe) this.peopleSafe.textContent = String(stats.safe)
+    if (this.peopleReturn) this.peopleReturn.textContent = String(stats.returning ?? 0)
     if (this.peopleTemp) {
       // 取受影响分区里升温最大的那个
       const maxHeat = Math.max(0, ...Object.values(zoneTemps))

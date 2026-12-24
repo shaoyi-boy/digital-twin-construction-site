@@ -640,6 +640,23 @@ input[type="range"]:disabled {
   vertical-align: 1px;
 }
 
+.broadcast-status {
+  transition: color 0.2s ease;
+}
+
+.broadcast-status.is-live {
+  color: var(--accent);
+}
+
+.broadcast-status.is-live::before {
+  animation: broadcast-pulse 1s ease-in-out infinite;
+}
+
+@keyframes broadcast-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.35); }
+}
+
 .group-label {
   display: flex;
   align-items: center;
@@ -767,8 +784,8 @@ input[type="range"]:disabled {
 /* ---------- 人员 ---------- */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
 }
 
 .stat {

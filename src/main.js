@@ -13,6 +13,8 @@ import { BuildingDoor } from './scene/BuildingDoor.js'
 import { VehicleLights } from './scene/VehicleLights.js'
 import { Views } from './scene/Views.js'
 import { Risks } from './scene/Risks.js'
+import { EmergencySpeakers } from './scene/EmergencySpeakers.js'
+import { SiteBroadcast } from './audio/SiteBroadcast.js'
 import { People, MODEL_FILES as WORKER_MODEL_FILES } from './scene/People.js'
 import { RoamController } from './controls/RoamController.js'
 import { Selector } from './controls/Selector.js'
@@ -54,6 +56,19 @@ async function bootstrap() {
   // 摆完位置再按包围盒取景
   const builder = new SiteBuilder(viewer, loader)
   const objects = builder.build()
+
+  // 工地应急广播喇叭：4 套实体号角，风险触发/广播播报时闪灯并发出声波环
+  const speakers = new EmergencySpeakers(builder.root)
+  objects.push(...speakers.items.map((s) => s.group))
+  viewer.onUpdate((dt) => speakers.update(dt))
+  // 应急广播：先响对应险种的警报，再语音播报危险和撤离/应对措施；解除后播报返岗
+  const broadcast = new SiteBroadcast()
+  broadcast.onVisual((v) => {
+    speakers.setState(v)
+    hud.setBroadcastStatus(v.status)
+  })
+  window.addEventListener('pointerdown', () => broadcast.ensure(), { passive: true })
+
   if (objects.length) viewer.frameBounds(builder.getBounds())
 
   // 工地外面的城市，只做远景：地面、路网、楼群、绿化、水面、桥和路上的车
@@ -294,7 +309,28 @@ async function bootstrap() {
   }
 
   // 三种风险可以叠着开
-  const risks = new Risks(viewer, { root: builder.root, machines })
+  const risks = new Risks(viewer, {
+    root: builder.root,
+    machines,
+    // 失火后自动展开的处置（7/11/15/19/23 秒）也进广播，面板同步刷新
+    onAutoMeasure: (key) => {
+      refreshRisks()
+      refreshPeople()
+      broadcast.measure(key)
+    },
+    // 明火扑灭但还没解除时，广播排烟警戒提示
+    onFireExtinguished: () => {
+      refreshRisks()
+      refreshPeople()
+      broadcast.fireOut()
+    },
+    // 余烟散尽后自动解除火情：刷新面板、播报解除并让自动处置撤掉，人员随之返岗
+    onFireResolved: () => {
+      refreshRisks()
+      refreshPeople()
+      broadcast.resolve(risks)
+    },
+  })
   viewer.onUpdate((dt) => risks.update(dt))
 
   const refreshPeople = () => {
@@ -322,19 +358,27 @@ async function bootstrap() {
   }
 
   hud.renderRiskButtons(risks.list, (key) => {
+    broadcast.ensure()
     risks.toggle(key)
     refreshRisks()
     refreshPeople()
+    if (risks.activeMap[key]) broadcast.triggerRisk(key)
+    else broadcast.resolve(risks)
   })
   hud.renderMeasureButtons(risks.measures, (key) => {
-    risks.toggleMeasure(key)
+    broadcast.ensure()
+    const on = risks.toggleMeasure(key)
     refreshRisks()
     refreshPeople()
+    if (on) broadcast.measure(key)
   })
   hud.bindRiskClear(() => {
+    broadcast.ensure()
+    const hadActive = risks.anyActive || risks.measures.some((m) => m.active)
     risks.clear()
     refreshRisks()
     refreshPeople()
+    if (hadActive) broadcast.resolve(risks)
   })
   hud.setRiskStatus(risks.statusText)
 
@@ -427,6 +471,7 @@ async function bootstrap() {
 
     risks.clear()
     refreshRisks()
+    broadcast.reset()
 
     // 停机之外速度也得回 1.0×
     machines.stopAll()
@@ -474,10 +519,13 @@ async function bootstrap() {
   els.loading.classList.add('is-hidden')
   viewer.start()
 
+  // 关闭/刷新页面时收掉警报声和语音
+  window.addEventListener('beforeunload', () => broadcast.dispose())
+
   // 控制台里调参用
   window.__site__ = {
     viewer, env, loader, builder, city, machines, crane, gate, pedGate, buildingDoor, truck2, vehicleLights, views,
-    risks, people, roam, selector, hud, objects,
+    risks, people, roam, selector, hud, objects, speakers, broadcast,
     // 测试脚本会手动调这两个推进联动
     refreshRisks, refreshPeople, syncLinkage: applyLinkage,
   }

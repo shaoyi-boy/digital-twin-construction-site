@@ -373,10 +373,11 @@ export class People {
       total: this.total,
       working,
       returning,
-      // 归位路上也算疏散中
+      // 在场=正在岗位作业；返岗单独统计，回到岗位后重新计入在场
       onSite: working,
-      evacuating: evacuating + returning,
+      evacuating,
       evacMoving: evacuating,
+      returning,
       safe,
       visible: this.visible,
       zones: ZONES.map((z) => ({ key: z.key, label: z.label, count: zoneCount.get(z.key) || 0 })),

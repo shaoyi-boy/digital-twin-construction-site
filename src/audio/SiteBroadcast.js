@@ -1,0 +1,505 @@
+// 工地应急广播：真实警报音（WebAudio 合成）+ 中文语音播报（SpeechSynthesis）
+// 每种风险有自己的警报节奏，先响警报，再播报“什么危险 + 撤离/应对措施”；
+// 全部解除后播报警报解除与返岗通知。
+
+const ALARM_STATUS = {
+  fire: '应急广播 · 火警播报',
+  power: '应急广播 · 断电通知',
+  machine: '应急广播 · 机械故障通知',
+}
+
+const RISK_TEXT = {
+  fire: '火警！火警！仓库区域发生火情，请全体人员立即停止作业，做好撤离准备。',
+  power: '断电！断电！现场供电中断，应急照明已启动，请全体人员远离配电箱，有序撤离至安全区域。',
+  machine: '机械故障！挖掘机 1 号发生故障，请操作人员立即停机，无关人员远离材料堆场作业区。',
+}
+
+const MEASURE_TEXT = {
+  plan: '应急预案已启动，现场处置小组请立即到位。',
+  evac: '广播疏散开始，请全体人员立即撤离至南大门内侧集合点，各班组清点人数。',
+  cordon: '警戒隔离已设置，请勿靠近危险区域。',
+  spray: '消防灭火已展开，水枪正在压制火势。',
+  powercut: '电源已切断，现场启用应急照明。',
+}
+
+const MEASURE_STATUS = {
+  plan: '应急广播 · 应急预案',
+  evac: '应急广播 · 疏散指令',
+  cordon: '应急广播 · 警戒隔离',
+  spray: '应急广播 · 消防灭火',
+  powercut: '应急广播 · 切断电源',
+}
+
+const FIRE_OUT_TEXT = '明火已扑灭，现场正在排烟降温。'
+
+// 三种险情的警报节奏各不相同：火警是急促双音，断电是两短声，机械故障是慢速起伏警报
+const ALARM_PATTERNS = {
+  fire: {
+    gain: 0.3,
+    lp: 2300,
+    notes: [
+      { f: 980, d: 0.27, gap: 0.03, type: 'sawtooth' },
+      { f: 740, d: 0.27, gap: 0.03, type: 'sawtooth' },
+      { f: 980, d: 0.27, gap: 0.03, type: 'sawtooth' },
+      { f: 740, d: 0.27, gap: 0.2, type: 'sawtooth' },
+    ],
+  },
+  power: {
+    gain: 0.28,
+    lp: 1800,
+    notes: [
+      { f: 720, d: 0.15, gap: 0.12, type: 'square' },
+      { f: 720, d: 0.15, gap: 0.95, type: 'square' },
+    ],
+  },
+  machine: {
+    gain: 0.26,
+    lp: 1500,
+    notes: [
+      { f: 560, f2: 1080, d: 0.85, gap: 0.03, type: 'sawtooth' },
+      { f: 1080, f2: 560, d: 0.85, gap: 0.12, type: 'sawtooth' },
+    ],
+  },
+}
+
+export class SiteBroadcast {
+  constructor() {
+    this.ctx = null
+    this.master = null
+    this.alarmBus = null
+    this.alarmKind = null
+    this.alarmGain = 0.42
+    this._alarmGen = 0
+    this._alarmTimer = null
+    this._nodes = new Set()
+    this._riskSpeechTimer = null
+    this._chimeTimer = null
+    this._holdStatus = false
+    this.statusText = '待命'
+    this.queue = []
+    this.speaking = false
+    this._speakingUtter = null
+    this._speakTimer = null
+    this._voices = []
+    this._chimeOn = false
+    this._cueKind = null
+    this._cueUntil = 0
+    this._visualListeners = []
+    this._lastVisualKey = ''
+    this.log = []
+    this._warned = false
+  }
+
+  /* ---------- 初始化（必须在用户点击之后调用，浏览器才让出声） ---------- */
+  ensure() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
+      return true
+    }
+    const AC = window.AudioContext || window.webkitAudioContext
+    try {
+      if (!AC) throw new Error('AudioContext 不可用')
+      this.ctx = new AC()
+      this.master = this.ctx.createGain()
+      this.master.gain.value = 0.82
+      this.master.connect(this.ctx.destination)
+      this.alarmBus = this.ctx.createGain()
+      this.alarmBus.gain.value = this.alarmGain
+      this.alarmBus.connect(this.master)
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
+    } catch (err) {
+      this._warnOnce('音频初始化失败：' + (err?.message || err))
+      this.ctx = null
+    }
+    if ('speechSynthesis' in window) {
+      const load = () => {
+        try { this._voices = window.speechSynthesis.getVoices() || [] } catch { this._voices = [] }
+      }
+      load()
+      try { window.speechSynthesis.addEventListener('voiceschanged', load) } catch {
+        try { window.speechSynthesis.onvoiceschanged = load } catch {}
+      }
+    }
+    return !!this.ctx
+  }
+
+  _warnOnce(msg) {
+    if (this._warned) return
+    this._warned = true
+    console.warn('[广播]', msg)
+  }
+
+  onVisual(fn) {
+    if (typeof fn === 'function') this._visualListeners.push(fn)
+    // 立刻同步一次当前状态
+    this._refreshVisual(true)
+  }
+
+  get visualState() {
+    const now = performance.now()
+    let kind = this.alarmKind || null
+    if (!kind) {
+      const cueAlive = this._cueKind && (this._chimeOn || this.speaking || now < this._cueUntil)
+      if (cueAlive) kind = this._cueKind
+      else if (this.speaking) kind = 'notice'
+    }
+    return { active: !!kind, kind, status: this.statusText, alarm: this.alarmKind, speaking: this.speaking }
+  }
+
+  _refreshVisual(force = false) {
+    const v = this.visualState
+    const key = `${v.active}|${v.kind}|${v.status}`
+    if (!force && key === this._lastVisualKey) return
+    this._lastVisualKey = key
+    for (const fn of this._visualListeners) {
+      try { fn(v) } catch {}
+    }
+  }
+
+  _log(type, text) {
+    this.log.push({ t: Math.round(performance.now()), type, text })
+    if (this.log.length > 80) this.log.shift()
+  }
+
+  /* ---------- 合成音 ---------- */
+  _playTone(note, when = 0, bus = null) {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const target = bus || this.alarmBus
+    if (!target) return
+    try {
+      const t0 = ctx.currentTime + Math.max(0.005, when)
+      const osc = ctx.createOscillator()
+      osc.type = note.type || 'sine'
+      osc.frequency.setValueAtTime(Math.max(30, note.f), t0)
+      if (note.f2) osc.frequency.exponentialRampToValueAtTime(Math.max(30, note.f2), t0 + note.d)
+      const gain = ctx.createGain()
+      const vol = Math.max(0.0002, note.gain ?? 0.3)
+      const attack = note.attack ?? 0.015
+      const release = note.release ?? 0.045
+      gain.gain.setValueAtTime(0.0001, t0)
+      gain.gain.exponentialRampToValueAtTime(vol, t0 + attack)
+      gain.gain.setValueAtTime(vol, t0 + Math.max(attack, note.d - release))
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + note.d)
+      let tail = osc
+      if (note.lp) {
+        const filter = ctx.createBiquadFilter()
+        filter.type = 'lowpass'
+        filter.frequency.value = note.lp
+        filter.Q.value = 0.7
+        osc.connect(filter)
+        tail = filter
+      }
+      tail.connect(gain)
+      gain.connect(target)
+      osc.start(t0)
+      osc.stop(t0 + note.d + 0.08)
+      const node = { osc, gain, tail, filter: tail === osc ? null : tail }
+      this._nodes.add(node)
+      osc.onended = () => {
+        this._nodes.delete(node)
+        try { osc.disconnect() } catch {}
+        try { gain.disconnect() } catch {}
+        if (node.filter) { try { node.filter.disconnect() } catch {} }
+      }
+    } catch (err) {
+      this._warnOnce('播放提示音失败：' + (err?.message || err))
+    }
+  }
+
+  _stopAlarmNodes() {
+    this._alarmGen += 1
+    if (this._alarmTimer) {
+      clearTimeout(this._alarmTimer)
+      this._alarmTimer = null
+    }
+    if (!this.ctx) { this._nodes.clear(); return }
+    const now = this.ctx.currentTime
+    for (const n of [...this._nodes]) {
+      try {
+        n.gain.gain.cancelScheduledValues(now)
+        n.gain.gain.setTargetAtTime(0.0001, now, 0.015)
+        n.osc.stop(now + 0.06)
+      } catch {}
+    }
+    this._nodes.clear()
+  }
+
+  /* ---------- 警报循环 ---------- */
+  startAlarm(kind) {
+    if (!ALARM_PATTERNS[kind]) kind = 'fire'
+    if (!this.ctx) {
+      const ok = this.ensure()
+      if (!ok) { this.alarmKind = kind; this._refreshVisual(); return }
+    }
+    if (this.alarmKind === kind && this._alarmTimer) return
+    // 新风险进来时取消还没落地的“解除播报”，避免先念解除又马上响火警
+    if (this._speakTimer) { clearTimeout(this._speakTimer); this._speakTimer = null }
+    this._stopAlarmNodes()
+    this._holdStatus = false
+    this.alarmKind = kind
+    this.statusText = ALARM_STATUS[kind] || '应急广播 · 警报'
+    // 警报时保持外放音量，播报时会被压低一点
+    try { this.alarmBus.gain.setTargetAtTime(this.speaking ? 0.2 : this.alarmGain, this.ctx.currentTime, 0.05) } catch {}
+    const pat = ALARM_PATTERNS[kind]
+    const cycle = pat.notes.reduce((s, n) => s + n.d + (n.gap || 0), 0)
+    const gen = this._alarmGen
+    const loop = () => {
+      if (gen !== this._alarmGen || this.alarmKind !== kind) return
+      let t = 0.01
+      for (const n of pat.notes) {
+        this._playTone({ ...n, gain: (n.gain ?? 1) * pat.gain, lp: pat.lp }, t)
+        t += n.d + (n.gap || 0)
+      }
+      this._alarmTimer = setTimeout(loop, Math.max(140, cycle * 1000 - 24))
+    }
+    loop()
+    this._log('alarm', kind)
+    this._refreshVisual()
+  }
+
+  stopAlarm(silent = false) {
+    this._stopAlarmNodes()
+    this.alarmKind = null
+    if (!silent) this._refreshVisual()
+  }
+
+  /* ---------- 语音播报 ---------- */
+  _pickVoice() {
+    if (!('speechSynthesis' in window)) return null
+    let list = this._voices
+    if (!list || !list.length) {
+      try { list = window.speechSynthesis.getVoices() || [] } catch { list = [] }
+    }
+    const zh = list.filter((v) => /zh[-_]?(CN|Hans|SG)/i.test(v.lang) || /chinese|中文|普通话|中文（/i.test(v.name))
+    if (!zh.length) return null
+    const prefer = zh.find((v) => /Yunxi|Yunyang|Xiaoxiao|Huihui|Yaoyao|Kangkang|Tingting|Meijia|TianTian/i.test(v.name))
+    return prefer || zh[0]
+  }
+
+  _duckAlarm(on) {
+    if (!this.ctx || !this.alarmBus) return
+    const target = on ? 0.2 : this.alarmGain
+    try { this.alarmBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06) } catch {}
+  }
+
+  speak(text, { priority = false } = {}) {
+    if (!text) return
+    if (!('speechSynthesis' in window)) {
+      this._log('speech-unsupported', text)
+      this._refreshVisual()
+      return
+    }
+    if (priority) {
+      this.queue.length = 0
+      if (this._speakTimer) { clearTimeout(this._speakTimer); this._speakTimer = null }
+      try { window.speechSynthesis.cancel() } catch {}
+      if (this._speakingUtter) { this._speakingUtter = null }
+      this.speaking = false
+    }
+    if (this.queue.length >= 5) {
+      // 前面的指令还没播完时，丢弃过旧的排队，保证最新指令能播出
+      this.queue.shift()
+    }
+    this.queue.push({ text })
+    this._log('speak-queue', text)
+    this._pumpSpeech()
+    this._refreshVisual()
+  }
+
+  _pumpSpeech() {
+    if (this.speaking || !this.queue.length) {
+      this._refreshVisual()
+      return
+    }
+    const item = this.queue.shift()
+    let utter
+    try {
+      utter = new SpeechSynthesisUtterance(item.text)
+    } catch {
+      this._pumpSpeech()
+      return
+    }
+    utter.lang = 'zh-CN'
+    utter.rate = 1.06
+    utter.pitch = 1.0
+    utter.volume = 1
+    const voice = this._pickVoice()
+    if (voice) utter.voice = voice
+    this._speakingUtter = utter
+    const finish = () => {
+      if (this._speakingUtter !== utter) return
+      if (this._speakWatch) { clearTimeout(this._speakWatch); this._speakWatch = null }
+      this._speakingUtter = null
+      this.speaking = false
+      this._duckAlarm(false)
+      if (!this.alarmKind && !this.queue.length && !this._holdStatus) {
+        this.statusText = '待命'
+      }
+      this._log('speak-end', item.text.slice(0, 14))
+      // 40ms 再取下一条，避免部分浏览器在 cancel/end 瞬间 speak 被吞
+      this._speakTimer = setTimeout(() => { this._speakTimer = null; this._pumpSpeech() }, 40)
+      this._refreshVisual()
+    }
+    utter.onstart = () => {
+      // 已经被取消/替换的旧播报，浏览器可能晚一步才触发 onstart；这时不能再把状态点亮
+      if (this._speakingUtter !== utter) return
+      this.speaking = true
+      this._duckAlarm(true)
+      this._log('speak-start', item.text.slice(0, 14))
+      this._refreshVisual()
+    }
+    utter.onend = finish
+    utter.onerror = finish
+    this.speaking = true
+    this._duckAlarm(true)
+    this._refreshVisual()
+    // 兜底：个别浏览器没有中文语音包时可能既不触发 end 也不报错，按字数和时长兜底收尾
+    if (this._speakWatch) clearTimeout(this._speakWatch)
+    this._speakWatch = setTimeout(finish, Math.max(2600, item.text.length * 300) + 1400)
+    try {
+      window.speechSynthesis.speak(utter)
+    } catch (err) {
+      this._warnOnce('语音播报失败：' + (err?.message || err))
+      finish()
+    }
+  }
+
+  _cancelSpeech() {
+    this.queue.length = 0
+    if (this._speakTimer) { clearTimeout(this._speakTimer); this._speakTimer = null }
+    if (this._speakWatch) { clearTimeout(this._speakWatch); this._speakWatch = null }
+    if (this._riskSpeechTimer) { clearTimeout(this._riskSpeechTimer); this._riskSpeechTimer = null }
+    try { window.speechSynthesis?.cancel() } catch {}
+    this._speakingUtter = null
+    this.speaking = false
+    this._duckAlarm(false)
+  }
+
+  /* ---------- 提示音 ---------- */
+  _playChime(kind = 'notice') {
+    if (!this.ensure() || !this.master) return
+    this._chimeOn = true
+    if (kind === 'allclear') {
+      this._playTone({ f: 659, d: 0.22, type: 'sine', gain: 0.32 }, 0, this.master)
+      this._playTone({ f: 880, d: 0.22, type: 'sine', gain: 0.32 }, 0.24, this.master)
+      this._playTone({ f: 1046, d: 0.55, type: 'sine', gain: 0.32 }, 0.5, this.master)
+    } else {
+      this._playTone({ f: 740, d: 0.18, type: 'triangle', gain: 0.26 }, 0, this.master)
+      this._playTone({ f: 988, d: 0.26, type: 'triangle', gain: 0.26 }, 0.2, this.master)
+    }
+    if (this._chimeTimer) clearTimeout(this._chimeTimer)
+    this._chimeTimer = setTimeout(() => {
+      this._chimeTimer = null
+      this._chimeOn = false
+      this._refreshVisual()
+    }, kind === 'allclear' ? 1300 : 620)
+    this._refreshVisual()
+  }
+
+  /* ---------- 对外事件 ---------- */
+  // 风险触发：先响对应警报，约 0.9 秒后播报“危险 + 应对措施”
+  triggerRisk(kind) {
+    if (!ALARM_STATUS[kind]) return
+    this.ensure()
+    this._holdStatus = false
+    this._cueKind = kind
+    this.startAlarm(kind)
+    if (this._riskSpeechTimer) clearTimeout(this._riskSpeechTimer)
+    this._riskSpeechTimer = setTimeout(() => {
+      this._riskSpeechTimer = null
+      if (this.alarmKind === kind) {
+        this.speak(RISK_TEXT[kind], { priority: true })
+        this.statusText = ALARM_STATUS[kind]
+        this._refreshVisual()
+      }
+    }, 900)
+    this._refreshVisual()
+  }
+
+  // 处置措施（手动或自动）播报
+  measure(key) {
+    const text = MEASURE_TEXT[key]
+    if (!text) return
+    this.ensure()
+    if (!this.alarmKind) {
+      this._holdStatus = false
+      this._cueKind = 'notice'
+      this._cueUntil = performance.now() + 5000
+      this.statusText = MEASURE_STATUS[key] || '应急广播 · 指令播报'
+      this._playChime('notice')
+      this.speak(text, { priority: true })
+    } else {
+      this.statusText = `${ALARM_STATUS[this.alarmKind]} · ${MEASURE_STATUS[key]?.replace('应急广播 · ', '') || '指令播报'}`
+      this.speak(text)
+    }
+    this._refreshVisual()
+  }
+
+  // 明火扑灭（风险仍在现场排烟阶段）
+  fireOut() {
+    this.ensure()
+    this._holdStatus = false
+    this._cueKind = this.alarmKind ? this._cueKind : 'notice'
+    this._cueUntil = performance.now() + 4500
+    this.statusText = '应急广播 · 明火已扑灭，继续警戒'
+    this.speak(FIRE_OUT_TEXT, { priority: true })
+    this._refreshVisual()
+  }
+
+  // 风险解除后调用：没有风险时立即收声回到待命；还有风险则把警报切到剩下那个
+  resolve(risks) {
+    this.ensure()
+    if (!risks) { this.allClear(); return }
+    const active = risks.list.filter((r) => r.active).map((r) => r.key)
+    if (!active.length) {
+      // 没有风险就不再播音：停警报、取消语音、熄灭喇叭和指示灯，界面回到“待命”
+      this.allClear()
+      return
+    }
+    // 还有别的风险：警报切到还在的那个
+    if (!active.includes(this.alarmKind)) {
+      this._holdStatus = false
+      this.startAlarm(active[0])
+    }
+  }
+
+  // 全部风险解除：静默收尾，不播音、不闪灯，喇叭回到待命
+  allClear() {
+    this._stopAlarmAndSpeech()
+    if (this._chimeTimer) { clearTimeout(this._chimeTimer); this._chimeTimer = null }
+    this._chimeOn = false
+    this._holdStatus = false
+    this._cueKind = null
+    this._cueUntil = 0
+    this.statusText = '待命'
+    this._log('all-clear', 'standby')
+    this._refreshVisual(true)
+  }
+
+  _stopAlarmAndSpeech() {
+    this._stopAlarmNodes()
+    this.alarmKind = null
+    this._cancelSpeech()
+    this._chimeOn = false
+  }
+
+  reset() {
+    this._stopAlarmAndSpeech()
+    if (this._chimeTimer) { clearTimeout(this._chimeTimer); this._chimeTimer = null }
+    this._holdStatus = false
+    this._cueKind = null
+    this._cueUntil = 0
+    this.statusText = '待命'
+    this._log('reset', '')
+    this._lastVisualKey = ''
+    this._refreshVisual(true)
+  }
+
+  dispose() {
+    this.reset()
+    try { window.speechSynthesis?.cancel() } catch {}
+    try { this.ctx?.close() } catch {}
+    this.ctx = null
+  }
+}
