@@ -199,11 +199,19 @@ admin.patch('/users/:id', wrap((req) => {
   if (!row) throw new HttpError(404, '账号不存在')
   const body = req.body || {}
   const next = {
+    username: body.username !== undefined ? String(body.username).trim() : row.username,
     display_name: body.displayName !== undefined ? String(body.displayName).trim() : row.display_name,
     role: body.role !== undefined ? (body.role === 'admin' ? 'admin' : 'user') : row.role,
     crew: body.crew !== undefined ? String(body.crew).trim().slice(0, 30) : row.crew,
     title: body.title !== undefined ? String(body.title).trim().slice(0, 30) : row.title,
     status: body.status !== undefined ? (body.status === 'disabled' ? 'disabled' : 'active') : row.status,
+  }
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(next.username)) {
+    throw new HttpError(400, '登录名需为 3~20 位字母、数字或下划线')
+  }
+  if (next.username !== row.username) {
+    const taken = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(next.username, id)
+    if (taken) throw new HttpError(409, '该登录名已存在')
   }
   if (!next.display_name || next.display_name.length > 20) throw new HttpError(400, '姓名需为 1~20 个字符')
   if (id === req.user.id && (next.status !== 'active' || next.role !== 'admin')) {
@@ -222,9 +230,10 @@ admin.patch('/users/:id', wrap((req) => {
     passwordHash = hashPassword(pwd)
   }
   db.prepare(
-    'UPDATE users SET display_name = ?, role = ?, crew = ?, title = ?, status = ?, password_hash = ? WHERE id = ?'
-  ).run(next.display_name, next.role, next.crew, next.title, next.status, passwordHash, id)
+    'UPDATE users SET username = ?, display_name = ?, role = ?, crew = ?, title = ?, status = ?, password_hash = ? WHERE id = ?'
+  ).run(next.username, next.display_name, next.role, next.crew, next.title, next.status, passwordHash, id)
   const changes = []
+  if (next.username !== row.username) changes.push(`登录名→${next.username}`)
   if (next.display_name !== row.display_name) changes.push(`姓名→${next.display_name}`)
   if (next.role !== row.role) changes.push(`角色→${next.role === 'admin' ? '管理员' : '普通用户'}`)
   if (next.status !== row.status) changes.push(next.status === 'active' ? '启用账号' : '停用账号')

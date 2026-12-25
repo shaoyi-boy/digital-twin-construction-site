@@ -317,7 +317,7 @@ function renderOverview() {
       </section>
 
       <div class="overview-stats">
-        <div class="stat-card is-focus">
+        <div class="stat-card">
           <div class="stat-label"><span>整体施工进度</span><span class="badge accent">实时同步大屏</span></div>
           <div class="stat-value">${prog.overall}<small>%</small></div>
           <div class="bar"><i style="width:${Math.min(100, Math.max(0, prog.overall))}%"></i></div>
@@ -1547,7 +1547,7 @@ function openUserModal(user) {
     <form id="user-form">
       <div class="modal-body">
         <div class="modal-grid two">
-          <label class="field">登录名<input class="text-input" id="uf-username" type="text" maxlength="20" value="${editing ? esc(user.username) : ''}" ${editing ? 'disabled' : ''} placeholder="字母/数字/下划线" /></label>
+          <label class="field">登录名<input class="text-input" id="uf-username" type="text" maxlength="20" value="${editing ? esc(user.username) : ''}" placeholder="字母/数字/下划线" /></label>
           <label class="field">姓名<input class="text-input" id="uf-name" type="text" maxlength="20" value="${editing ? esc(user.displayName) : ''}" placeholder="真实姓名" /></label>
         </div>
         <div class="modal-grid two">
@@ -1574,25 +1574,25 @@ function openUserModal(user) {
   const form = modal.querySelector('#user-form')
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
+    const username = modal.querySelector('#uf-username').value.trim()
     const displayName = modal.querySelector('#uf-name').value.trim()
     const role = modal.querySelector('#uf-role').value
     const crew = modal.querySelector('#uf-crew').value.trim()
     const title = modal.querySelector('#uf-title').value.trim()
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+      toast('登录名需为 3~20 位字母、数字或下划线', 'error')
+      return
+    }
     if (!displayName) {
       toast('请填写姓名', 'error')
       return
     }
     try {
       if (editing) {
-        await api(`/api/admin/users/${user.id}`, { method: 'PATCH', body: { displayName, role, crew, title } })
+        await api(`/api/admin/users/${user.id}`, { method: 'PATCH', body: { username, displayName, role, crew, title } })
         toast('账号资料已保存')
       } else {
-        const username = modal.querySelector('#uf-username').value.trim()
         const password = modal.querySelector('#uf-password').value
-        if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
-          toast('登录名需为 3~20 位字母、数字或下划线', 'error')
-          return
-        }
         if (password.length < 6) {
           toast('初始密码至少 6 位', 'error')
           return
