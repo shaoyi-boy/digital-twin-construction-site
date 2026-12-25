@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>登录 · 工地数字孪生管控系统</title>
+    <link rel="stylesheet" href="./src/auth/login.css" />
+  </head>
+  <body>
+    <main class="login-shell">
+      <section class="login-intro">
+        <div class="intro-top">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <p class="eyebrow">数媒 · 毕业设计 · 开题答辩</p>
+        </div>
+
+        <div class="intro-main">
+          <h1>基于数字孪生的<br />建筑工地三维可视化<br />管控漫游系统的设计与实现</h1>
+          <p class="intro-text">程序化建模 · 第一人称漫游 · 风险与设备联动</p>
+          <div class="intro-rule"></div>
+          <div class="intro-meta">
+            <p><span>答辩人</span><b>邵毅</b></p>
+            <p><span>专业班级</span><b>数字媒体技术 231 班</b></p>
+            <p><span>指导教师</span><b>王培娟</b></p>
+          </div>
+        </div>
+
+        <div class="intro-foot">
+          <p>浙江树人学院 · 信息科技学院</p>
+          <p class="intro-date">2026 年 12 月</p>
+        </div>
+      </section>
+
+      <section class="login-card">
+        <header class="card-head">
+          <h2>系统登录</h2>
+          <p>杭州绿地项目 · 请使用项目分配的账号登录</p>
+        </header>
+
+        <div class="service-banner" id="service-banner" role="alert" hidden></div>
+
+        <form id="login-form" novalidate>
+          <label class="field">
+            <span>账号</span>
+            <input id="login-username" name="username" type="text" autocomplete="username" placeholder="请输入登录名" maxlength="30" />
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="40" />
+          </label>
+          <p class="login-error" id="login-error" role="alert" hidden></p>
+          <button type="submit" class="login-btn" id="login-submit">登 录</button>
+        </form>
+
+        <div class="demo-accounts">
+          <div class="demo-title"><span>演示账号</span><em>点击可填入并登录</em></div>
+          <button type="button" class="demo-row" data-username="admin" data-password="admin123">
+            <span class="demo-role">管理员</span>
+            <code>admin / admin123</code>
+            <em>进入管理后台</em>
+          </button>
+          <button type="button" class="demo-row" data-username="user" data-password="user123">
+            <span class="demo-role">普通用户</span>
+            <code>user / user123</code>
+            <em>进入三维前端</em>
+          </button>
+        </div>
+
+        <p class="card-foot">账号由项目管理员在后台统一维护，如无法登录请联系项目部。</p>
+      </section>
+    </main>
+    <script type="module" src="./src/auth/login.js"></script>
+  </body>
+</html>

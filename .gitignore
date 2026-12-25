@@ -10,6 +10,9 @@ dist-ssr
 !.vscode/extensions.json
 .idea
 
+# 后端 SQLite 数据库文件（首次启动自动建表并写入初始仿真数据）
+server/data/
+
 # 日志
 npm-debug.log*
 yarn-debug.log*

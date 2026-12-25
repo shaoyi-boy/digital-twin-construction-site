@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>管理后台 · 工地数字孪生管控系统</title>
+    <link rel="stylesheet" href="./admin.css" />
+  </head>
+  <body>
+    <div class="admin-shell">
+      <aside class="sidebar">
+        <div class="side-brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <h1>工地数字孪生</h1>
+            <p>管理后台 · 杭州绿地项目</p>
+          </div>
+        </div>
+
+        <nav class="side-nav" id="side-nav" aria-label="后台导航">
+          <button type="button" class="nav-item is-active" data-page="overview">
+            <span class="nav-idx">01</span><span class="nav-label">现场总览</span>
+          </button>
+          <button type="button" class="nav-item" data-page="risk">
+            <span class="nav-idx">02</span><span class="nav-label">风险与广播</span>
+          </button>
+          <button type="button" class="nav-item" data-page="progress">
+            <span class="nav-idx">03</span><span class="nav-label">施工进度</span>
+          </button>
+          <button type="button" class="nav-item" data-page="people">
+            <span class="nav-idx">04</span><span class="nav-label">人员与设备</span>
+          </button>
+          <button type="button" class="nav-item" data-page="records">
+            <span class="nav-idx">05</span><span class="nav-label">事件记录</span>
+          </button>
+          <button type="button" class="nav-item" data-page="accounts">
+            <span class="nav-idx">06</span><span class="nav-label">账号管理</span>
+          </button>
+        </nav>
+
+        <div class="side-foot">
+          <p>数据来源：仿真数据集（固定种子生成）</p>
+          <p id="side-project">杭州绿地项目</p>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="topbar">
+          <div class="topbar-title">
+            <p id="crumb">杭州绿地 / 现场总览</p>
+            <h2 id="page-title">现场总览</h2>
+          </div>
+          <div class="topbar-right">
+            <span class="clock" id="clock">--:--:--</span>
+            <span class="status-pill" id="conn-pill" data-state="ok">实时连接</span>
+            <span class="status-pill" id="presence-pill">在线终端 —</span>
+            <a class="btn ghost small" href="/" target="_blank" rel="noopener">进入前端大屏</a>
+            <div class="user-chip"><span id="me-name">—</span><em id="me-role">管理员</em></div>
+            <button type="button" class="btn ghost small" id="btn-logout">退出</button>
+          </div>
+        </header>
+
+        <main class="content" id="content">
+          <div class="loading-line">正在加载现场数据…</div>
+        </main>
+      </div>
+    </div>
+
+    <div id="modal-root" hidden></div>
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

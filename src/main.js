@@ -21,6 +21,9 @@ import { Selector } from './controls/Selector.js'
 import { Hud } from './ui/Hud.js'
 import { MODEL_FILES, ROAM_SPAWN } from './config/layout.js'
 import { getObjectInfo } from './config/info.js'
+import { CONSTRUCTION_PROGRESS } from './scene/InfoScreen.js'
+import { fetchMe, setupAccountBar, apiUrl, getApiBase } from './auth/session.js'
+import { connectSite } from './api/siteClient.js'
 
 const els = {
   canvas: document.getElementById('viewport'),
@@ -30,6 +33,14 @@ const els = {
 }
 
 async function bootstrap() {
+  // 统一登录：未登录或会话过期先跳到登录页
+  const sessionUser = await fetchMe()
+  if (!sessionUser) {
+    location.replace('/login.html')
+    return
+  }
+  setupAccountBar(sessionUser)
+
   const hud = new Hud()
 
   const viewer = new Viewer(els.canvas)
@@ -412,6 +423,89 @@ async function bootstrap() {
   refreshRisks()
   refreshPeople()
 
+  // ---------- 与后端联动：管理员在后台的操作实时同步到所有前端 ----------
+  // 普通用户在本页的控制只影响本机；只有后台下发的全局风险/处置/进度才会同步过来
+  const infoScreen = objects.find((o) => o.userData?.source === 'infoscreen')
+  const applyProgress = (progress) => {
+    if (!progress) return
+    CONSTRUCTION_PROGRESS.overall = progress.overall
+    CONSTRUCTION_PROGRESS.floorsDone = progress.floorsDone
+    CONSTRUCTION_PROGRESS.floorsTotal = progress.floorsTotal
+    CONSTRUCTION_PROGRESS.planDays = progress.planDays
+    CONSTRUCTION_PROGRESS.daysDone = progress.daysDone
+    CONSTRUCTION_PROGRESS.node = progress.node
+    CONSTRUCTION_PROGRESS.buildings = (progress.buildings || []).map((b) => ({
+      name: b.name,
+      sub: b.sub ?? b.stage ?? '',
+      pct: b.pct,
+      color: b.color || '#4fd8c4',
+    }))
+    infoScreen?.userData?.redraw?.()
+  }
+
+  let remoteHydrated = false
+  let remoteVersion = -1
+  let remoteRiskSig = ''
+  const applyRemoteState = (state) => {
+    if (!state || typeof state.version !== 'number') return
+    if (state.version < remoteVersion) return
+    remoteVersion = state.version
+    const hydrate = !remoteHydrated
+    remoteHydrated = true
+    const riskState = state.risk || {}
+    const wantRisks = riskState.risks || {}
+    const wantMeasures = riskState.measures || {}
+    const sig = JSON.stringify([wantRisks, wantMeasures])
+    const riskChanged = hydrate || sig !== remoteRiskSig
+    remoteRiskSig = sig
+
+    if (riskChanged) {
+      const activatedRisks = []
+      for (const key of ['fire', 'power', 'machine']) {
+        if (wantRisks[key] === undefined) continue
+        if (risks.setRisk(key, !!wantRisks[key]) && wantRisks[key]) activatedRisks.push(key)
+      }
+      const activatedMeasures = []
+      for (const key of ['plan', 'evac', 'cordon', 'spray', 'powercut']) {
+        if (wantMeasures[key] === undefined) continue
+        if (risks.setMeasure(key, !!wantMeasures[key]) && wantMeasures[key]) activatedMeasures.push(key)
+      }
+      if (hydrate) {
+        // 页面加载时只恢复现场画面，不补播历史警报
+        if (!risks.anyActive && !risks.measures.some((m) => m.active)) broadcast.allClear()
+      } else {
+        for (const key of activatedRisks) {
+          broadcast.ensure()
+          broadcast.triggerRisk(key)
+        }
+        for (const key of activatedMeasures) {
+          broadcast.ensure()
+          broadcast.measure(key)
+        }
+        if (!risks.anyActive && !risks.measures.some((m) => m.active)) broadcast.resolve(risks)
+      }
+    }
+    if (state.progress) applyProgress(state.progress)
+    refreshRisks()
+    refreshPeople()
+  }
+
+  const siteSocket = connectSite({
+    base: getApiBase(),
+    onState: applyRemoteState,
+    onNotice: (payload) => {
+      if (!payload?.text) return
+      broadcast.ensure()
+      broadcast.announce(payload.text)
+    },
+  })
+
+  // 建连前先拉一次快照，页面不必等 WebSocket 才显示后台维护过的进度
+  fetch(apiUrl('/api/site/snapshot'), { credentials: 'include' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((snap) => { if (snap) applyRemoteState(snap) })
+    .catch(() => {})
+
   const roam = new RoamController(viewer, {
     siteRoot: builder.root,
     // 街区楼体的碰撞外轮廓，走出围挡后靠它挡人
@@ -525,7 +619,7 @@ async function bootstrap() {
   // 控制台里调参用
   window.__site__ = {
     viewer, env, loader, builder, city, machines, crane, gate, pedGate, buildingDoor, truck2, vehicleLights, views,
-    risks, people, roam, selector, hud, objects, speakers, broadcast,
+    risks, people, roam, selector, hud, objects, speakers, broadcast, siteSocket, sessionUser,
     // 测试脚本会手动调这两个推进联动
     refreshRisks, refreshPeople, syncLinkage: applyLinkage,
   }

@@ -72,6 +72,18 @@ export class Hud {
 
     this.btnReset = document.getElementById('btn-reset')
 
+    // 控制台显示/隐藏
+    this.sidePanel = document.getElementById('side-panel')
+    this.btnPanelHide = document.getElementById('btn-panel-hide')
+    this.btnPanelShow = document.getElementById('btn-panel-show')
+    this.setupPanelCollapse()
+
+    // 顶部信息栏显示/隐藏
+    this.topbar = document.getElementById('hud-top')
+    this.btnTopbarHide = document.getElementById('btn-topbar-hide')
+    this.btnTopbarShow = document.getElementById('btn-topbar-show')
+    this.setupTopbarCollapse()
+
     // 三套门：工地大门、4 号楼、人行闸机
     this.gatePanel = document.getElementById('gate-panel')
     this.btnGate = document.getElementById('gate-toggle')
@@ -151,6 +163,37 @@ export class Hud {
     this.truckSpeed = el.querySelector('#truck-speed')
     this.truckSpeedValue = el.querySelector('#truck-speed-value')
     this.truckStatus = el.querySelector('#truck-status')
+  }
+
+  // 隐藏/展开整块 HUD，隐藏后角落保留小按钮可随时恢复
+  bindHudCollapse(panel, hideBtn, showBtn) {
+    if (!panel || !hideBtn || !showBtn) return
+
+    const setHidden = (hidden) => {
+      panel.hidden = hidden
+      showBtn.hidden = !hidden
+      const expanded = String(!hidden)
+      hideBtn.setAttribute('aria-expanded', expanded)
+      showBtn.setAttribute('aria-expanded', expanded)
+    }
+
+    hideBtn.addEventListener('click', () => {
+      setHidden(true)
+      showBtn.focus({ preventScroll: true })
+    })
+
+    showBtn.addEventListener('click', () => {
+      setHidden(false)
+      hideBtn.focus({ preventScroll: true })
+    })
+  }
+
+  setupPanelCollapse() {
+    this.bindHudCollapse(this.sidePanel, this.btnPanelHide, this.btnPanelShow)
+  }
+
+  setupTopbarCollapse() {
+    this.bindHudCollapse(this.topbar, this.btnTopbarHide, this.btnTopbarShow)
   }
 
   // 标题点一下收起，状态只放内存里

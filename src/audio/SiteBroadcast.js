@@ -436,6 +436,20 @@ export class SiteBroadcast {
     this._refreshVisual()
   }
 
+  // 后台管理员发来的自定义通知播报
+  announce(text) {
+    const clean = String(text || '').trim()
+    if (!clean) return
+    this.ensure()
+    this._holdStatus = false
+    this._cueKind = this.alarmKind ? this._cueKind : 'notice'
+    this._cueUntil = performance.now() + 6000
+    this.statusText = this.alarmKind ? `${ALARM_STATUS[this.alarmKind]} · 通知播报` : '应急广播 · 通知播报'
+    if (!this.alarmKind) this._playChime('notice')
+    this.speak(clean, { priority: !this.alarmKind })
+    this._refreshVisual()
+  }
+
   // 明火扑灭（风险仍在现场排烟阶段）
   fireOut() {
     this.ensure()

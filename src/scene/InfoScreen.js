@@ -17,8 +17,8 @@ export const CONSTRUCTION_PROGRESS = {
   overall: 52,
   floorsDone: 21,
   floorsTotal: 40,
-  planDays: 180,
-  daysDone: 94,
+  planDays: 273,
+  daysDone: 115,
   node: '4 号楼主体封顶，屋面待浇筑层施工中',
   buildings: [
     { name: '1 号楼（加高）', sub: '主体结构 5 / 10 层', pct: 50, color: '#4fd8c4' },

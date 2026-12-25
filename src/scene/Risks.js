@@ -154,6 +154,28 @@ export class Risks {
     this._reconcilePower()
   }
 
+  // 后端全局状态同步用：按目标值设置风险/处置，幂等；返回是否发生变化
+  setRisk(kind, active) {
+    if (!(kind in this.activeMap)) return false
+    const want = !!active
+    if (!!this.activeMap[kind] === want) return false
+    if (want) this._activate(kind)
+    else this._deactivate(kind)
+    return true
+  }
+
+  setMeasure(key, active) {
+    const m = this.measureMap.get(key)
+    if (!m) return false
+    const want = !!active
+    if (!!m.active === want) return false
+    m.active = want
+    if (want) this._enableMeasure(key)
+    else this._disableMeasure(key)
+    this._reconcilePower()
+    return true
+  }
+
   toggleMeasure(key) {
     const m = this.measureMap.get(key)
     if (!m) return false

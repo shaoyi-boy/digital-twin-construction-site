@@ -21,7 +21,7 @@
 
       <div id="crosshair" class="crosshair" hidden></div>
 
-      <header class="hud hud-top">
+      <header class="hud hud-top" id="hud-top">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <div class="brand-text">
@@ -30,7 +30,20 @@
           </div>
           <span class="brand-chip">实时</span>
         </div>
+        <div class="account-bar">
+          <span class="account-who"><em id="account-name">—</em><small id="account-role">—</small></span>
+          <a class="account-link" id="account-admin-link" href="/admin/" target="_blank" rel="noopener" hidden>管理后台</a>
+          <button type="button" class="account-link" id="account-logout">退出</button>
+        </div>
+        <button type="button" id="btn-topbar-hide" class="panel-hide-btn" title="隐藏顶部栏" aria-label="隐藏顶部栏" aria-controls="hud-top" aria-expanded="true">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </button>
       </header>
+
+      <button type="button" id="btn-topbar-show" class="panel-reveal topbar-reveal" title="展开顶部栏" aria-label="展开顶部栏" aria-controls="hud-top" aria-expanded="false" hidden>
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span>顶部栏</span>
+      </button>
 
       <div id="risk-banner" class="risk-banner" hidden></div>
 
@@ -41,7 +54,12 @@
             <p class="panel-kicker">现场管控</p>
             <h2 class="panel-title">控制台</h2>
           </div>
-          <button type="button" id="btn-reset" class="reset-btn">恢复默认</button>
+          <div class="panel-head-actions">
+            <button type="button" id="btn-reset" class="reset-btn">恢复默认</button>
+            <button type="button" id="btn-panel-hide" class="panel-hide-btn" title="隐藏控制台" aria-label="隐藏控制台" aria-controls="side-panel" aria-expanded="true">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </button>
+          </div>
         </div>
 
         <section class="panel-section">
@@ -296,6 +314,11 @@
           </div>
         </section>
       </aside>
+
+      <button type="button" id="btn-panel-show" class="panel-reveal" title="展开控制台" aria-label="展开控制台" aria-controls="side-panel" aria-expanded="false" hidden>
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span>控制台</span>
+      </button>
 
       <!-- 点模型弹出来的信息卡 -->
       <aside class="hud hud-info" id="info-card" hidden>

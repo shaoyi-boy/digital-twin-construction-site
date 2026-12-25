@@ -75,6 +75,58 @@ h2 {
   top: 16px;
   left: 16px;
   padding: 10px 14px 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* 左上角账号条：当前登录人、管理后台入口（仅管理员）、退出 */
+.account-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  pointer-events: auto;
+}
+.account-who {
+  display: grid;
+  gap: 1px;
+  line-height: 1.25;
+}
+.account-who em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.account-who small {
+  font-size: 9.5px;
+  color: var(--accent);
+  letter-spacing: 0.3px;
+}
+.account-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.account-link:hover {
+  background: var(--card-hover);
+  color: var(--text);
+  border-color: rgba(240, 168, 60, 0.45);
+}
+.account-link[hidden] {
+  display: none;
 }
 
 .brand {
@@ -198,6 +250,13 @@ h2 {
   letter-spacing: 0.5px;
 }
 
+.panel-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .reset-btn {
   flex: none;
   height: 28px;
@@ -220,6 +279,94 @@ h2 {
 
 .reset-btn:active {
   transform: translateY(1px);
+}
+
+/* 隐藏控制台 / 顶部栏，避免遮挡场景 */
+.hud-panel[hidden],
+.hud-top[hidden] {
+  display: none;
+}
+
+.panel-hide-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.hud-top .panel-hide-btn {
+  margin-left: 2px;
+}
+
+.panel-hide-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.panel-hide-btn:hover {
+  border-color: rgba(240, 168, 60, 0.55);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.panel-hide-btn:active {
+  transform: translateY(1px);
+}
+
+.panel-reveal {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  letter-spacing: 0.3px;
+  backdrop-filter: blur(18px) saturate(1.1);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.panel-reveal[hidden] {
+  display: none;
+}
+
+.panel-reveal svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.panel-reveal:hover {
+  border-color: rgba(240, 168, 60, 0.55);
+  background: rgba(20, 24, 30, 0.96);
+  color: var(--accent-strong);
+}
+
+/* 顶部栏收起后的小展开按钮，位置在左上角 */
+.panel-reveal.topbar-reveal {
+  left: 16px;
+  right: auto;
 }
 
 /* ---------- 分区 ---------- */
