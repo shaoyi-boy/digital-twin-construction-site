@@ -16,7 +16,7 @@ SEGMENTS = 12           # 圆柱默认分段，低模够用
 # 塔吊（参考 QTZ63 自升式）
 CRANE_MAST_SIZE = 1.8       # 标准节截面边长
 CRANE_SECTION_H = 2.5       # 标准节高度
-CRANE_SECTION_N = 12        # 标准节数量，塔身高约 30m
+CRANE_SECTION_N = 15        # 标准节数量，塔身标准节总高约 37.5m
 CRANE_MEMBER = 0.10         # 桁架杆件截面
 CRANE_JIB_LEN = 40.0        # 大臂长度
 CRANE_COUNTER_LEN = 12.0    # 平衡臂长度

@@ -1,6 +1,16 @@
-// 工地应急广播：真实警报音（WebAudio 合成）+ 中文语音播报（SpeechSynthesis）
-// 每种风险有自己的警报节奏，先响警报，再播报“什么危险 + 撤离/应对措施”；
+// 工地应急广播：真实警报录音 + 中文语音播报（预生成神经网络语音 / SpeechSynthesis）
+// 每种风险播放对应的真实录音警报，再播报“什么危险 + 撤离/应对措施”；
 // 全部解除后播报警报解除与返岗通知。
+
+// 警报声源：统一使用用户提供的 119 火警警报录音（爱给网），已裁掉片头静音、做响度归一与首尾防爆音处理
+// 三种险情共用这一条警报声，触发任一风险都会循环播放
+const ALARM_CLIP_URL = '/audio/alarm/alarm-119.mp3'
+const ALARM_CLIPS = {
+  fire: { url: ALARM_CLIP_URL, gain: 0.42 },
+  power: { url: ALARM_CLIP_URL, gain: 0.4 },
+  machine: { url: ALARM_CLIP_URL, gain: 0.46 },
+}
+const ALARM_CLIP_OUT = 0.62
 
 const ALARM_STATUS = {
   fire: '应急广播 · 火警播报',
@@ -112,6 +122,14 @@ export class SiteBroadcast {
     this._alarmGen = 0
     this._alarmTimer = null
     this._nodes = new Set()
+    // 真实警报录音：原始数据、解码后的音频缓冲、当前循环播放的源节点
+    this.alarmClipOut = null
+    this.alarmClipIn = null
+    this._alarmChain = null
+    this._alarmClip = null
+    this._alarmRaw = new Map()
+    this._alarmBuffers = new Map()
+    this._alarmLoads = new Map()
     this._riskSpeechTimer = null
     this._chimeTimer = null
     this._holdStatus = false
@@ -128,6 +146,8 @@ export class SiteBroadcast {
     this._lastVisualKey = ''
     this.log = []
     this._warned = false
+    // 页面加载后先取回警报录音的原始数据，第一次触发风险时可直接解码播放
+    this._prefetchAlarmRaw()
   }
 
   /* ---------- 初始化（必须在用户点击之后调用，浏览器才让出声） ---------- */
@@ -147,6 +167,8 @@ export class SiteBroadcast {
       this.alarmBus.gain.value = this.alarmGain
       this.alarmBus.connect(this.master)
       this._buildVoiceChain()
+      this._buildAlarmClipChain()
+      this._warmAlarmClips()
       if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
     } catch (err) {
       this._warnOnce('音频初始化失败：' + (err?.message || err))
@@ -218,6 +240,146 @@ export class SiteBroadcast {
 
     this.voiceBus = bus
     this._voiceChain = [bus, hp, presence, lp, shaper, comp, tail, delay, feedback, wet]
+  }
+
+  // 警报录音专线：同样经过现场号角的高通、中频增强、轻微失真、压缩和少量空间反射
+  _buildAlarmClipChain() {
+    if (!this.ctx || this.alarmClipOut) return
+    const ctx = this.ctx
+    const out = ctx.createGain()
+    out.gain.value = ALARM_CLIP_OUT
+    out.connect(this.master)
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 85
+    hp.Q.value = 0.7
+    const presence = ctx.createBiquadFilter()
+    presence.type = 'peaking'
+    presence.frequency.value = 1600
+    presence.Q.value = 0.8
+    presence.gain.value = 2.2
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 4600
+    lp.Q.value = 0.7
+    const shaper = ctx.createWaveShaper()
+    shaper.curve = makeSaturationCurve(1.3)
+    shaper.oversample = '2x'
+    const comp = ctx.createDynamicsCompressor()
+    comp.threshold.value = -16
+    comp.knee.value = 16
+    comp.ratio.value = 3
+    comp.attack.value = 0.004
+    comp.release.value = 0.2
+    hp.connect(presence)
+    presence.connect(lp)
+    lp.connect(shaper)
+    shaper.connect(comp)
+    comp.connect(out)
+    // 场地号角的少量空间回声
+    const delay = ctx.createDelay(0.35)
+    delay.delayTime.value = 0.13
+    const feedback = ctx.createGain()
+    feedback.gain.value = 0.14
+    const wet = ctx.createGain()
+    wet.gain.value = 0.1
+    comp.connect(delay)
+    delay.connect(feedback)
+    feedback.connect(delay)
+    delay.connect(wet)
+    wet.connect(out)
+    this.alarmClipIn = hp
+    this.alarmClipOut = out
+    this._alarmChain = [out, hp, presence, lp, shaper, comp, delay, feedback, wet]
+  }
+
+  /* ---------- 真实警报录音加载与播放 ---------- */
+  _prefetchAlarmRaw() {
+    if (typeof fetch !== 'function') return
+    for (const cfg of Object.values(ALARM_CLIPS)) {
+      if (this._alarmRaw.has(cfg.url)) continue
+      fetch(cfg.url, { cache: 'force-cache' })
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => { if (buf) this._alarmRaw.set(cfg.url, buf) })
+        .catch(() => {})
+    }
+  }
+
+  _warmAlarmClips() {
+    const urls = new Set(Object.values(ALARM_CLIPS).map((cfg) => cfg.url))
+    for (const url of urls) this._ensureAlarmBuffer(url).catch(() => {})
+  }
+
+  _ensureAlarmBuffer(url) {
+    if (!url || !this.ctx) return Promise.resolve(null)
+    if (this._alarmBuffers.has(url)) return Promise.resolve(this._alarmBuffers.get(url))
+    if (this._alarmLoads.has(url)) return this._alarmLoads.get(url)
+    const task = (async () => {
+      try {
+        let raw = this._alarmRaw.get(url)
+        if (!raw) {
+          const res = await fetch(url, { cache: 'force-cache' })
+          if (!res.ok) return null
+          raw = await res.arrayBuffer()
+          this._alarmRaw.set(url, raw)
+        }
+        const buf = await this.ctx.decodeAudioData(raw.slice(0))
+        this._alarmBuffers.set(url, buf)
+        return buf
+      } catch (err) {
+        this._warnOnce('警报录音解码失败：' + (err?.message || err))
+        return null
+      } finally {
+        this._alarmLoads.delete(url)
+      }
+    })()
+    this._alarmLoads.set(url, task)
+    return task
+  }
+
+  _startAlarmClip(kind) {
+    const cfg = ALARM_CLIPS[kind]
+    const buf = cfg ? this._alarmBuffers.get(cfg.url) : null
+    if (!buf || !cfg || !this.ctx || !this.alarmClipIn) return false
+    this._stopAlarmClip(false)
+    try {
+      const ctx = this.ctx
+      const source = ctx.createBufferSource()
+      source.buffer = buf
+      source.loop = true
+      const voiceGain = ctx.createGain()
+      voiceGain.gain.value = cfg.gain ?? 0.5
+      source.connect(voiceGain)
+      voiceGain.connect(this.alarmClipIn)
+      source.start(0)
+      this._alarmClip = { source, voiceGain, kind }
+      this._log('alarm-clip', kind)
+      return true
+    } catch (err) {
+      this._warnOnce('警报录音播放失败：' + (err?.message || err))
+      return false
+    }
+  }
+
+  _stopAlarmClip(fade = true) {
+    const clip = this._alarmClip
+    this._alarmClip = null
+    if (!clip || !this.ctx) return
+    const now = this.ctx.currentTime
+    try {
+      clip.source.onended = null
+      if (fade) {
+        clip.voiceGain.gain.cancelScheduledValues(now)
+        clip.voiceGain.gain.setTargetAtTime(0.0001, now, 0.035)
+        clip.source.stop(now + 0.25)
+      } else {
+        clip.source.stop(now)
+      }
+    } catch {}
+    setTimeout(() => {
+      try { clip.source.disconnect() } catch {}
+      try { clip.voiceGain.disconnect() } catch {}
+    }, fade ? 350 : 0)
   }
 
   _warnOnce(msg) {
@@ -329,20 +491,40 @@ export class SiteBroadcast {
       const ok = this.ensure()
       if (!ok) { this.alarmKind = kind; this._refreshVisual(); return }
     }
-    if (this.alarmKind === kind && this._alarmTimer) return
+    if (this.alarmKind === kind && (this._alarmClip || this._alarmTimer)) return
     // 新风险进来时取消还没落地的“解除播报”，避免先念解除又马上响火警
     if (this._speakTimer) { clearTimeout(this._speakTimer); this._speakTimer = null }
     this._stopAlarmNodes()
+    this._stopAlarmClip()
     this._holdStatus = false
     this.alarmKind = kind
     this.statusText = ALARM_STATUS[kind] || '应急广播 · 警报'
     // 警报时保持外放音量，播报时会被压低一点
     try { this.alarmBus.gain.setTargetAtTime(this.speaking ? 0.2 : this.alarmGain, this.ctx.currentTime, 0.05) } catch {}
+    this._duckAlarm(this.speaking)
+    this._log('alarm', kind)
+
+    // 优先播放真实录音警报；还没解码好时先用合成音兜底，解码完成后立刻无缝替换
+    if (!this._startAlarmClip(kind)) {
+      this._startToneAlarm(kind)
+      this._ensureAlarmBuffer(ALARM_CLIPS[kind]?.url).then((buf) => {
+        if (!buf) return
+        if (this.alarmKind !== kind || this._alarmClip) return
+        this._stopToneAlarm()
+        if (!this._startAlarmClip(kind)) this._startToneAlarm(kind)
+      })
+    }
+    this._refreshVisual()
+  }
+
+  // 兜底合成音：录音未就绪或加载失败时才用
+  _startToneAlarm(kind) {
     const pat = ALARM_PATTERNS[kind]
+    if (!pat) return
     const cycle = pat.notes.reduce((s, n) => s + n.d + (n.gap || 0), 0)
     const gen = this._alarmGen
     const loop = () => {
-      if (gen !== this._alarmGen || this.alarmKind !== kind) return
+      if (gen !== this._alarmGen || this.alarmKind !== kind || this._alarmClip) return
       let t = 0.01
       for (const n of pat.notes) {
         this._playTone({ ...n, gain: (n.gain ?? 1) * pat.gain, lp: pat.lp }, t)
@@ -351,12 +533,19 @@ export class SiteBroadcast {
       this._alarmTimer = setTimeout(loop, Math.max(140, cycle * 1000 - 24))
     }
     loop()
-    this._log('alarm', kind)
-    this._refreshVisual()
+  }
+
+  _stopToneAlarm() {
+    if (this._alarmTimer) {
+      clearTimeout(this._alarmTimer)
+      this._alarmTimer = null
+    }
+    this._stopAlarmNodes()
   }
 
   stopAlarm(silent = false) {
     this._stopAlarmNodes()
+    this._stopAlarmClip()
     this.alarmKind = null
     if (!silent) this._refreshVisual()
   }
@@ -386,6 +575,10 @@ export class SiteBroadcast {
     if (!this.ctx || !this.alarmBus) return
     const target = on ? 0.2 : this.alarmGain
     try { this.alarmBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06) } catch {}
+    if (this.alarmClipOut) {
+      const clipTarget = on ? ALARM_CLIP_OUT * 0.3 : ALARM_CLIP_OUT
+      try { this.alarmClipOut.gain.setTargetAtTime(clipTarget, this.ctx.currentTime, 0.08) } catch {}
+    }
   }
 
   _stopVoiceAudio() {
@@ -709,6 +902,7 @@ export class SiteBroadcast {
 
   _stopAlarmAndSpeech() {
     this._stopAlarmNodes()
+    this._stopAlarmClip()
     this.alarmKind = null
     this._cancelSpeech()
     this._chimeOn = false
@@ -731,5 +925,12 @@ export class SiteBroadcast {
     try { window.speechSynthesis?.cancel() } catch {}
     try { this.ctx?.close() } catch {}
     this.ctx = null
+    this.master = null
+    this.alarmBus = null
+    this.alarmClipOut = null
+    this.alarmClipIn = null
+    this._alarmChain = null
+    this._alarmClip = null
+    this._alarmBuffers.clear()
   }
 }

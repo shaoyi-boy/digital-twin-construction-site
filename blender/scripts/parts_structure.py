@@ -152,7 +152,8 @@ def build_tower_crane(collection=None):
     jib_x0 = 1.6
     jib_len = C.CRANE_JIB_LEN
     jib_x1 = jib_x0 + jib_len
-    zb, zt = 32.2, 33.5
+    # 大臂标高跟回转支承走，增减标准节时自动跟着升降
+    zb, zt = slew_z + 0.8, slew_z + 2.1
     zbs, zts = zb - dz, zt - dz
     chord = 0.09
     jw = 0.55                                       # 下弦半间距

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ZONES, rectArea, ASSEMBLY } from './zones.js'
 
 // 状态机 work/evac/safe/return，风险那边按分区调 setHazard，解除后 returnAll
@@ -133,6 +134,15 @@ export class People {
       this.profiles[key] = buildProfile(bases[key])
     }
 
+    // 所有工人共用一个顶点色材质，颜色按人烘进几何体，材质数量从几百个降到 1 个
+    this.workerMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.85,
+      metalness: 0,
+      side: THREE.DoubleSide,
+      name: 'worker_vertex',
+    })
+
     const rand = mulberry32(20241013)
     let index = 0
     this.modelCount = {}
@@ -154,7 +164,7 @@ export class People {
           o.castShadow = true
           o.receiveShadow = true
         })
-        const mats = tintWorker(obj, rand)
+        const mats = mergeWorkerMeshes(obj, rand, this.workerMaterial)
         obj.visible = this.visible
         this.root.add(obj)
 
@@ -491,33 +501,64 @@ function boxCenterAxis(obj, axis) {
 }
 
 // 帽子背心按材质名上色，工具保持原色，其他轻微抖色相
-function tintWorker(obj, rand) {
+function tintedColor(material, helmet, vest, hueShift) {
+  const col = material?.color ? material.color.clone() : new THREE.Color(0xffffff)
+  const nm = (material?.name || '').toLowerCase()
+  if (/helmet|hat|hard|帽|hazard_yellow/.test(nm)) col.set(helmet)
+  else if (/vest|reflect|反光|背心|cloth|shirt|suit|衣|machine_orange/.test(nm)) col.set(vest)
+  else if (!TOOL_MATERIAL.test(nm)) {
+    const hsl = { h: 0, s: 0, l: 0 }
+    col.getHSL(hsl)
+    col.setHSL((hsl.h + hueShift + 1) % 1, Math.min(1, hsl.s * 1.05), hsl.l)
+  }
+  return col
+}
+
+// 工人每个肢体节点原本拆成多个材质网格，这里把同一肢体的网格合成 1 个并烘入顶点色，
+// 肢体节点（Worker_Body / Worker_LegL …）保留下来给走路动画用
+function mergeWorkerMeshes(obj, rand, material) {
   const helmet = HELMET_COLORS[(rand() * HELMET_COLORS.length) | 0]
   const vest = VEST_COLORS[(rand() * VEST_COLORS.length) | 0]
   const hueShift = (rand() - 0.5) * 0.06
-  const mats = []
+  const jobs = []
 
-  obj.traverse((o) => {
-    if (!o.isMesh || !o.material) return
-    const isArray = Array.isArray(o.material)
-    const src = isArray ? o.material : [o.material]
-    const out = src.map((m) => {
-      const c = m.clone()
-      const nm = (m.name || '').toLowerCase()
-      const col = c.color
-      if (col) {
-        if (/helmet|hat|hard|帽|hazard_yellow/.test(nm)) col.set(helmet)
-        else if (/vest|reflect|反光|背心|cloth|shirt|suit|衣|machine_orange/.test(nm)) col.set(vest)
-        else if (!TOOL_MATERIAL.test(nm)) {
-          const hsl = { h: 0, s: 0, l: 0 }
-          col.getHSL(hsl)
-          col.setHSL((hsl.h + hueShift + 1) % 1, Math.min(1, hsl.s * 1.05), hsl.l)
-        }
+  obj.traverse((node) => {
+    const direct = node.children.filter((c) => c.isMesh)
+    if (!direct.length) return
+    const geoms = []
+    for (const mesh of direct) {
+      const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+      if (!srcMat || !mesh.geometry) return
+      const col = tintedColor(srcMat, helmet, vest, hueShift)
+      const geo = mesh.geometry.clone()
+      const count = geo.attributes.position.count
+      const colors = new Float32Array(count * 3)
+      for (let i = 0; i < count; i += 1) {
+        colors[i * 3] = col.r
+        colors[i * 3 + 1] = col.g
+        colors[i * 3 + 2] = col.b
       }
-      return c
-    })
-    o.material = isArray ? out : out[0]
-    mats.push(...out)
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+      mesh.updateMatrix()
+      geo.applyMatrix4(mesh.matrix)
+      geoms.push(geo)
+    }
+    if (geoms.length !== direct.length) return
+    jobs.push({ node, direct, geoms })
   })
-  return mats
+
+  for (const { node, direct, geoms } of jobs) {
+    const indexed = geoms.map((g) => !!g.index)
+    const list = new Set(indexed).size > 1 ? geoms.map((g) => (g.index ? g.toNonIndexed() : g)) : geoms
+    const mergedGeo = list.length === 1 ? list[0] : mergeGeometries(list, false)
+    if (!mergedGeo) continue
+    if (list.length > 1) for (const g of list) g.dispose?.()
+    const mergedMesh = new THREE.Mesh(mergedGeo, material)
+    mergedMesh.name = `${node.name}_Merged`
+    mergedMesh.castShadow = true
+    mergedMesh.receiveShadow = true
+    for (const mesh of direct) node.remove(mesh)
+    node.add(mergedMesh)
+  }
+  return []
 }

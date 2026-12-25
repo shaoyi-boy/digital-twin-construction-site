@@ -62,7 +62,7 @@ export class Crane {
 
     // 块顶到钩底，拿来估离地高度
     this.hookLow = hookLowLocal(this.hookBlock)
-    this.slewY = this.slew.position.y // 回转中心离地高度（≈31.4m）
+    this.slewY = this.slew.position.y // 回转中心离地高度（≈38.9m）
 
     this.trolleyMin = TROLLEY_MIN
     this.trolleyMax = jibTipX(root, this.slew)

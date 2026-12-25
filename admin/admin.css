@@ -403,7 +403,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .people-tables > div { display: flex; flex-direction: column; min-width: 0; }
 .people-tables .table-wrap,
 .people-tables .roster-wrap { height: 322px; overflow-y: auto; }
-.people-tables .table-wrap { overflow-x: auto; }
+.people-tables .table-wrap { overflow-x: auto; display: flex; }
+/* 作业区只有 7 行，拉满整块高度均分到每一行，避免表格下方留白 */
+.people-tables #zone-table { height: 100%; }
 .people-tables .roster-wrap { max-height: none; }
 
 /* ---------------- 总览 ---------------- */

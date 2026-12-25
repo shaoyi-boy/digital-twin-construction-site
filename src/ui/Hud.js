@@ -21,6 +21,7 @@ export class Hud {
     this.animBtnMap = new Map()
 
     this.btnVehicleLights = document.getElementById('btn-vehicle-lights')
+    this.btnSiteSound = document.getElementById('btn-site-sound')
 
     // 风险模拟
     this.riskButtons = document.getElementById('risk-buttons')
@@ -265,6 +266,14 @@ export class Hud {
     setToggle(this.btnVehicleLights, active, '开', '关')
   }
 
+  bindSiteSound(handler) {
+    if (this.btnSiteSound) this.btnSiteSound.addEventListener('click', handler)
+  }
+
+  setSiteSoundState(active) {
+    setToggle(this.btnSiteSound, active, '开', '关')
+  }
+
   renderViewButtons(items, handler) {
     this.viewButtons.innerHTML = ''
     this.viewBtnMap.clear()
@@ -442,16 +451,14 @@ export class Hud {
 
     // 正在拖的时候别回写，不然滑块会跳
     if (document.activeElement !== this.craneTrolley) {
-      this.craneTrolley.value = String(Number(s.trolleyR.toFixed(1)))
-      setRangeFill(this.craneTrolley)
+      setRangeValue(this.craneTrolley, Number(s.trolleyR.toFixed(1)))
     }
-    if (this.craneTrolleyValue) this.craneTrolleyValue.textContent = `${s.trolleyR.toFixed(1)} m`
+    setText(this.craneTrolleyValue, `${s.trolleyR.toFixed(1)} m`)
 
     if (document.activeElement !== this.craneHoist) {
-      this.craneHoist.value = String(Number(s.ropeLen.toFixed(1)))
-      setRangeFill(this.craneHoist)
+      setRangeValue(this.craneHoist, Number(s.ropeLen.toFixed(1)))
     }
-    if (this.craneHoistValue) this.craneHoistValue.textContent = `${s.ropeLen.toFixed(1)} m`
+    setText(this.craneHoistValue, `${s.ropeLen.toFixed(1)} m`)
 
     setToggle(this.btnCraneTrolleyAuto, !!s.trolleyAuto, '自动', '手动')
     setToggle(this.btnCraneAuto, !!s.hoistAuto, '自动', '手动')
@@ -460,18 +467,18 @@ export class Hud {
       for (const key of ['slew', 'trolley', 'hoist']) {
         const el = this.craneSpeed[key]
         if (el && document.activeElement !== el) {
-          el.value = String(s.mul[key])
-          setRangeFill(el)
+          setRangeValue(el, s.mul[key])
         }
-        const v = this.craneSpeedValue[key]
-        if (v) v.textContent = formatSpeed(s.mul[key])
+        setText(this.craneSpeedValue[key], formatSpeed(s.mul[key]))
       }
     }
 
-    this.craneStatus.textContent =
+    setText(
+      this.craneStatus,
       `回转 ${s.slewDeg.toFixed(1)}° · ${s.slewSpeed.toFixed(2)}°/s` +
-      ` · 幅度 ${s.trolleyR.toFixed(1)} m · 绳长 ${s.ropeLen.toFixed(1)} m` +
-      ` · 钩高 ${s.hookHeight.toFixed(1)} m`
+        ` · 幅度 ${s.trolleyR.toFixed(1)} m · 绳长 ${s.ropeLen.toFixed(1)} m` +
+        ` · 钩高 ${s.hookHeight.toFixed(1)} m`
+    )
   }
 
   disableCrane(reason) {
@@ -496,13 +503,14 @@ export class Hud {
     setToggle(this.btnGate, s.open, '打开', '关闭')
 
     if (document.activeElement !== this.gateSpeed) {
-      this.gateSpeed.value = String(s.speed)
-      setRangeFill(this.gateSpeed)
+      setRangeValue(this.gateSpeed, s.speed)
     }
-    if (this.gateSpeedValue) this.gateSpeedValue.textContent = formatSpeed(s.speed)
+    setText(this.gateSpeedValue, formatSpeed(s.speed))
 
-    this.gateStatus.textContent =
+    setText(
+      this.gateStatus,
       `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°${s.sensorOpen ? ' · 车辆感应' : ''}`
+    )
   }
 
   disableGate(reason) {
@@ -520,11 +528,10 @@ export class Hud {
   setTruckState(s) {
     setToggle(this.btnTruck, s.running, '运行中', '已暂停')
     if (this.truckSpeed && document.activeElement !== this.truckSpeed) {
-      this.truckSpeed.value = String(s.speedScale)
-      setRangeFill(this.truckSpeed)
+      setRangeValue(this.truckSpeed, s.speedScale)
     }
-    if (this.truckSpeedValue) this.truckSpeedValue.textContent = formatSpeed(s.speedScale)
-    if (this.truckStatus) this.truckStatus.textContent = s.text || '—'
+    setText(this.truckSpeedValue, formatSpeed(s.speedScale))
+    setText(this.truckStatus, s.text || '—')
   }
 
   disableTruck(reason) {
@@ -544,13 +551,11 @@ export class Hud {
     setToggle(this.btnBdoor, s.open, '打开', '关闭')
 
     if (document.activeElement !== this.bdoorSpeed) {
-      this.bdoorSpeed.value = String(s.speed)
-      setRangeFill(this.bdoorSpeed)
+      setRangeValue(this.bdoorSpeed, s.speed)
     }
-    if (this.bdoorSpeedValue) this.bdoorSpeedValue.textContent = formatSpeed(s.speed)
+    setText(this.bdoorSpeedValue, formatSpeed(s.speed))
 
-    this.bdoorStatus.textContent =
-      `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°`
+    setText(this.bdoorStatus, `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°`)
   }
 
   disableBuildingDoor(reason) {
@@ -569,13 +574,11 @@ export class Hud {
     setToggle(this.btnPed, s.open, '打开', '关闭')
 
     if (document.activeElement !== this.pedSpeed) {
-      this.pedSpeed.value = String(s.speed)
-      setRangeFill(this.pedSpeed)
+      setRangeValue(this.pedSpeed, s.speed)
     }
-    if (this.pedSpeedValue) this.pedSpeedValue.textContent = formatSpeed(s.speed)
+    setText(this.pedSpeedValue, formatSpeed(s.speed))
 
-    this.pedStatus.textContent =
-      `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°`
+    setText(this.pedStatus, `扇角 ${s.deg.toFixed(1)}° · 限位 ${s.maxDeg}°`)
   }
 
   disablePedGate(reason) {
@@ -767,10 +770,28 @@ function formatSpeed(v) {
 // 开关类按钮：样式、aria 与右侧状态文字一起改
 function setToggle(btn, on, onText, offText) {
   if (!btn) return
-  btn.classList.toggle('is-active', !!on)
-  btn.setAttribute('aria-pressed', String(!!on))
+  const active = !!on
+  const key = `${active}|${onText}|${offText}`
+  if (btn.dataset.toggleKey === key) return
+  btn.dataset.toggleKey = key
+  btn.classList.toggle('is-active', active)
+  btn.setAttribute('aria-pressed', String(active))
   const state = btn.querySelector('.btn-state')
-  if (state) state.textContent = on ? onText : offText
+  if (state) state.textContent = active ? onText : offText
+}
+
+// 每帧都会回写面板状态，内容没变就不碰 DOM，避免无谓的重排
+function setText(el, text) {
+  if (!el) return
+  const s = String(text)
+  if (el.textContent !== s) el.textContent = s
+}
+
+function setRangeValue(el, value) {
+  if (!el) return
+  const s = String(value)
+  if (el.value !== s) el.value = s
+  setRangeFill(el)
 }
 
 // 滑块已填充的部分靠这个变量画，值一改就要跟着刷新
@@ -780,5 +801,8 @@ function setRangeFill(el) {
   const max = Number(el.max || 100)
   const v = Number(el.value)
   const pct = max > min ? ((v - min) / (max - min)) * 100 : 0
-  el.style.setProperty('--fill', `${Math.min(100, Math.max(0, pct)).toFixed(1)}%`)
+  const fill = `${Math.min(100, Math.max(0, pct)).toFixed(1)}%`
+  if (el.dataset.fill === fill) return
+  el.dataset.fill = fill
+  el.style.setProperty('--fill', fill)
 }

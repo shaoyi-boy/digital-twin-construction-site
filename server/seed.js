@@ -239,17 +239,17 @@ export function seedDatabase({ force = false } = {}) {
   const handledAt = (r) => new Date(new Date(r.ts).getTime() + 12 * 60000).toISOString()
   insertAlarm.run(
     telemetryRows[idxPm].ts, 'pm25', telemetryRows[idxPm].pm25, 'μg/m³', '提示', 85,
-    'PM2.5 浓度偏高，建议开启围挡喷淋', '大门口', '邵毅', handledAt(telemetryRows[idxPm]),
+    'PM2.5 浓度偏高，建议开启围挡喷淋', '大门口', '系统', handledAt(telemetryRows[idxPm]),
     '已开启围挡喷淋，1 小时后恢复正常'
   )
   insertAlarm.run(
     telemetryRows[idxNoise].ts, 'noise_db', telemetryRows[idxNoise].noise, 'dB', '提示', 78,
-    '施工噪声超过 78 dB，注意控制产生噪声的作业', '材料堆场', '邵毅', handledAt(telemetryRows[idxNoise]),
+    '施工噪声超过 78 dB，注意控制产生噪声的作业', '材料堆场', '系统', handledAt(telemetryRows[idxNoise]),
     '已暂停切割作业，调整至室内加工区'
   )
   insertAlarm.run(
     telemetryRows[idxWind].ts, 'wind_ms', telemetryRows[idxWind].wind, 'm/s', '重要', 10.8,
-    '风速达到 6 级，塔吊应停止吊装作业', '塔吊作业区', '邵毅', handledAt(telemetryRows[idxWind]),
+    '风速达到 6 级，塔吊应停止吊装作业', '塔吊作业区', '系统', handledAt(telemetryRows[idxWind]),
     '已通知塔吊班组停止吊装并落钩固定'
   )
 

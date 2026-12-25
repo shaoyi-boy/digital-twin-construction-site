@@ -15,6 +15,7 @@ import { Views } from './scene/Views.js'
 import { Risks } from './scene/Risks.js'
 import { EmergencySpeakers } from './scene/EmergencySpeakers.js'
 import { SiteBroadcast } from './audio/SiteBroadcast.js'
+import { SiteAmbience } from './audio/SiteAmbience.js'
 import { People, MODEL_FILES as WORKER_MODEL_FILES } from './scene/People.js'
 import { RoamController } from './controls/RoamController.js'
 import { Selector } from './controls/Selector.js'
@@ -344,6 +345,23 @@ async function bootstrap() {
   })
   viewer.onUpdate((dt) => risks.update(dt))
 
+  // 施工环境音效：按场景里真实的机械、塔吊、车辆和作业区合成，跟风险、疏散和应急广播联动
+  const ambience = new SiteAmbience({
+    viewer,
+    machines: machines.available ? machines : null,
+    crane: crane && crane.available ? crane : null,
+    truck2: truck2 && truck2.available ? truck2 : null,
+    risks,
+    broadcast,
+  })
+  viewer.onUpdate((dt) => ambience.update(dt))
+  window.addEventListener('pointerdown', () => ambience.ensure(), { passive: true })
+  hud.bindSiteSound(() => {
+    const on = ambience.toggle()
+    hud.setSiteSoundState(on)
+  })
+  hud.setSiteSoundState(ambience.enabled)
+
   const refreshPeople = () => {
     if (!people) return
     hud.updatePeople(people.getStats(), {
@@ -613,13 +631,16 @@ async function bootstrap() {
   els.loading.classList.add('is-hidden')
   viewer.start()
 
-  // 关闭/刷新页面时收掉警报声和语音
-  window.addEventListener('beforeunload', () => broadcast.dispose())
+  // 关闭/刷新页面时收掉警报声、语音和施工环境音效
+  window.addEventListener('beforeunload', () => {
+    broadcast.dispose()
+    ambience.dispose()
+  })
 
   // 控制台里调参用
   window.__site__ = {
     viewer, env, loader, builder, city, machines, crane, gate, pedGate, buildingDoor, truck2, vehicleLights, views,
-    risks, people, roam, selector, hud, objects, speakers, broadcast, siteSocket, sessionUser,
+    risks, people, roam, selector, hud, objects, speakers, broadcast, ambience, siteSocket, sessionUser,
     // 测试脚本会手动调这两个推进联动
     refreshRisks, refreshPeople, syncLinkage: applyLinkage,
   }

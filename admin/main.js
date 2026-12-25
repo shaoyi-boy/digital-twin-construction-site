@@ -384,7 +384,7 @@ function renderOverview() {
                 <span class="log-time">${fmtTime(a.ts)}</span>
               </div>
               <div class="log-text">${esc(a.message)}（实测 ${a.value}${esc(a.unit)} / 阈值 ${a.threshold}${esc(a.unit)}）</div>
-              <div class="log-meta">${esc(a.zone)}${a.status === 'handled' ? ` · ${esc(a.handledBy || '')} ${a.note ? '· ' + esc(a.note) : ''}` : ''}</div>
+              <div class="log-meta">${esc(a.zone)}${a.status === 'handled' && a.note ? ` · ${esc(a.note)}` : ''}</div>
             </div>`).join('') : '<div class="empty-line">近期无环境告警</div>'}
         </div>
       </section>
@@ -1312,7 +1312,7 @@ function renderAlarmTable() {
               <td class="wrap">${esc(a.message)}</td>
               <td>${esc(a.zone)}</td>
               <td><span class="badge ${a.status === 'open' ? 'danger' : 'ok'}">${a.status === 'open' ? '待处置' : '已处置'}</span></td>
-              <td>${a.status === 'open' ? `<button type="button" class="btn small" data-handle-alarm="${a.id}">处置</button>` : `<span class="dim">${esc(a.handledBy || '')} ${a.note ? '· ' + esc(a.note) : ''}</span>`}</td>
+              <td>${a.status === 'open' ? `<button type="button" class="btn small" data-handle-alarm="${a.id}">处置</button>` : `<span class="dim">${esc(a.note || '已处置')}</span>`}</td>
             </tr>`).join('') : '<tr><td colspan="8" class="empty-cell">暂无告警记录</td></tr>'}
         </tbody>
       </table>

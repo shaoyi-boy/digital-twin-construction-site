@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   PLACEMENTS,
   FENCE_RUNS,
@@ -37,6 +38,7 @@ export class SiteBuilder {
     this.root.add(fence.group)
     this.objects.push(fence.group)
     for (const ad of fence.billboards) {
+      mergeStaticByMaterial(ad)
       this.root.add(ad)
       this.objects.push(ad)
     }
@@ -81,6 +83,8 @@ export class SiteBuilder {
     }
     // 在建楼的外墙、窗框、玻璃好几块图元共用同一个外皮平面，也会互相打架
     if (file.startsWith('building_frame')) staggerFacadeDepth(obj)
+    // 静态模型按材质合并：停放车辆等一个模型原本拆成几十个网格，合并外观不变但绘制调用大幅减少
+    if (!interactive && shouldMergeStatic(file, label)) mergeStaticByMaterial(obj)
     this.root.add(obj)
     this.objects.push(obj)
     if (interactive) this.machines.push(obj)
@@ -153,6 +157,98 @@ function applyShadowFlags(obj, castShadow) {
     child.castShadow = castShadow
     child.receiveShadow = true
   })
+}
+
+// 这些模型内部节点有动画或被其它模块单独接管，不能压平
+const NO_STATIC_MERGE = new Set([
+  'site_gate.glb',
+  'tower_crane.glb',
+  'building_frame_plus.glb',
+  'site_ground.glb',
+])
+
+function shouldMergeStatic(file, label) {
+  if (NO_STATIC_MERGE.has(file)) return false
+  // 2 号翻斗车会开动，轮子节点要单独旋转
+  if (file === 'dump_truck.glb' && label === '自卸翻斗车 2 号（停放）') return false
+  return true
+}
+
+// 把一个静态对象里的网格按材质合并；网格减得不多就保持原样
+function mergeStaticByMaterial(obj) {
+  obj.updateMatrixWorld(true)
+  const rootInv = new THREE.Matrix4().copy(obj.matrixWorld).invert()
+  const meshes = []
+  let castShadow = false
+  let receiveShadow = false
+  obj.traverse((child) => {
+    if (!child.isMesh || !child.geometry) return
+    meshes.push(child)
+    if (child.castShadow) castShadow = true
+    if (child.receiveShadow) receiveShadow = true
+  })
+  if (meshes.length < 4) return
+
+  const groups = new Map()
+  for (const mesh of meshes) {
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+    if (!mat || Array.isArray(mesh.material)) return // 多材质网格少，遇到就放弃合并
+    const key = mat.uuid
+    if (!groups.has(key)) groups.set(key, { material: mat, geoms: [] })
+    const rel = new THREE.Matrix4().multiplyMatrices(rootInv, mesh.matrixWorld)
+    const geo = mesh.geometry.clone()
+    geo.applyMatrix4(rel)
+    groups.get(key).geoms.push(geo)
+  }
+  // 至少省下 2 次绘制才值得合并
+  if (meshes.length - groups.size < 2) {
+    for (const g of groups.values()) for (const geo of g.geoms) geo.dispose()
+    return
+  }
+
+  const merged = []
+  for (const group of groups.values()) {
+    const geoms = normalizeMergeGeometries(group.geoms)
+    if (!geoms) {
+      for (const g of merged) g.geometry.dispose?.()
+      return
+    }
+    const geo = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false)
+    if (!geo) {
+      for (const g of merged) g.geometry.dispose?.()
+      return
+    }
+    if (geoms.length > 1) for (const g of geoms) g.dispose?.()
+    const mesh = new THREE.Mesh(geo, group.material)
+    mesh.name = `${obj.name}_merged`
+    mesh.castShadow = castShadow
+    mesh.receiveShadow = receiveShadow
+    merged.push(mesh)
+  }
+  if (!merged.length) return
+
+  for (const child of [...obj.children]) obj.remove(child)
+  for (const mesh of merged) obj.add(mesh)
+}
+
+// glTF 里同一模型的不同图元可能有的带 uv、有的不带；这些材质都没有贴图，去掉不一致的属性即可
+function normalizeMergeGeometries(geoms) {
+  if (geoms.length === 1) return geoms
+  const keySets = new Set(geoms.map((g) => Object.keys(g.attributes).sort().join(',')))
+  if (keySets.size > 1) {
+    const common = Object.keys(geoms[0].attributes).filter((k) => geoms.every((g) => g.attributes[k]))
+    if (!common.includes('position')) return null
+    for (const g of geoms) {
+      for (const k of Object.keys(g.attributes)) {
+        if (!common.includes(k)) g.deleteAttribute(k)
+      }
+    }
+  }
+  const indexed = geoms.map((g) => !!g.index)
+  if (new Set(indexed).size > 1) {
+    return geoms.map((g) => (g.index ? g.toNonIndexed() : g))
+  }
+  return geoms
 }
 
 // site_ground.glb 的地面由好几层薄片叠出来，层高只差几厘米，还有上下交叠的，

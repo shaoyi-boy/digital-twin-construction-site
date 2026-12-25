@@ -13,6 +13,7 @@ export class Viewer {
       antialias: true,
       powerPreference: 'high-performance',
     })
+    // 保持原始清晰度：按设备像素比渲染（最高 2 倍）
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.shadowMap.enabled = true
@@ -61,7 +62,7 @@ export class Viewer {
   frameBounds(box, padding = 1.08) {
     const center = box.getCenter(new THREE.Vector3())
 
-    // 视点压低点，塔吊 36m 会把几何中心抬太高
+    // 视点压低点，塔吊 43m 会把几何中心抬太高
     center.y = box.min.y + (box.max.y - box.min.y) * 0.18
 
     const dir = new THREE.Vector3(0.78, 0.58, 0.95).normalize()
@@ -114,6 +115,10 @@ export class Viewer {
   }
 
   start() {
+    // 阴影贴图不再每帧重画：两帧更新一次，静态阴影不变，动态物体的影子仍有 30Hz 刷新
+    this.renderer.shadowMap.autoUpdate = false
+    this.renderer.shadowMap.needsUpdate = true
+    let shadowTick = 0
     this.renderer.setAnimationLoop(() => {
       const now = performance.now()
       // dt 卡在 0.1s 以内，切走标签页再回来时间差很大，不截会跳帧
@@ -123,6 +128,8 @@ export class Viewer {
       // 漫游时相机归 RoamController，这里再 update 会把朝向拽回去
       if (this.controls.enabled) this.controls.update()
       for (const fn of this.updaters) fn(dt)
+      if ((shadowTick & 1) === 0) this.renderer.shadowMap.needsUpdate = true
+      shadowTick += 1
       this.renderer.render(this.scene, this.camera)
     })
   }
